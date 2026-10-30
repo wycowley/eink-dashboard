@@ -1,0 +1,107 @@
+# Backend
+
+Layout and rules for the FastAPI backend. For what the system does and why, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Layout
+
+```
+backend/
+  app/
+    main.py          # FastAPI app; lifespan starts the scheduler + Playwright browser
+    config.py        # settings (paths, refresh interval, LLM model, etc.)
+
+    models/          # Pydantic schemas: Tool, Automation, Screen, StateEntry, Connection, Secret
+    db/              # SQLite connection, schema/migrations, one repo module per entity
+    api/             # FastAPI routers, one per resource
+    auth/            # OAuth (PKCE, relay callback, token refresh), MCP server connect/registration
+    tools/           # Tool interface + registry, builtin Python tools, HTTP + MCP executors, sandbox
+    runtime/         # scheduler loop, automation executor
+    llm/             # LLM client, layout + integration agents, judge, prompts
+    display/         # Playwright screenshot, change detection, e-ink driver (+ mock)
+  tests/
+```
+
+## Responsibilities
+
+- **`models/`** is the source of truth for every artifact's shape. The same schemas define what `db/` stores, what `api/` validates, and the structured output the agents must produce. Agent output that doesn't validate is rejected before it's saved.
+- **`db/`** is the only code that talks to SQLite. Each repo module reads and writes one entity using `models/` types. Secrets are stored apart from tool definitions.
+- **`api/`** holds thin routers: tools, automations, screens, state, secrets, agents, display. They call `db/`, `tools/`, `runtime/`, `llm/` and `display/` directly. There is no `services/` layer until routes get bloated.
+- **`auth/`** gets and maintains credentials: OAuth sign-in (PKCE, `state` nonce, `/oauth/callback`, code exchange), token refresh, and connecting remote MCP servers. It writes to the secrets table, tracks each connection's health status, runs periodic health checks, and publishes `system.connections` to dashboard state. Design: [AUTHENTICATION.md](AUTHENTICATION.md).
+- **`tools/`** holds every kind of tool behind a single interface. See [Tools](#tools).
+- **`runtime/`** contains:
+    - the scheduler: an async task started from `main.py`'s lifespan
+    - the automation executor: runs each automation with its own timeout and error handling. Each step is a tool call through the registry. It gets each tool's secrets from `auth/` (refreshing tokens if needed), passes them in, and writes the results to dashboard state.
+- **`llm/`** holds everything LLM-related:
+    - `client.py`: the only code that calls the LLM provider. The `llm_transform` builtin tool uses it.
+    - the agents (layout, integration, judge) and their prompts. They handle requests from users. Each agent turns a natural-language prompt into a validated tool, automation or screen. Agents only run when a user asks, never on a schedule. They read the tool registry to know what tools are available.
+- **`display/`** turns a screen plus current state into pixels on the panel:
+    - Playwright screenshots the backend's render route (see [Rendering](#rendering)) at 800×480 in black and white.
+    - Change detection compares the result with the last push and skips the push if it's unchanged.
+    - A driver interface has two implementations: the real e-ink driver, and a mock that writes a PNG to disk so you can develop off the Pi.
+
+## Import rules
+
+- `api/` → `auth/`, `tools/`, `runtime/`, `llm/`, `display/`, `db/`, `models/`
+- `runtime/` → `auth/`, `tools/`, `db/`, `models/`
+- `auth/` → `db/`, `models/`
+- `llm/` → `tools/` (registry/catalog only), `db/`, `models/`
+- `tools/` → `llm.client` (only), `db/` (loading HTTP/code tool definitions), `models/`
+- `display/` → `db/`, `models/`
+- `models/` imports nothing from the app.
+- Nothing imports `api/`.
+- `runtime/` never imports `display/` or the agents in `llm/`. The scheduler loop in the lifespan runs due automations, then calls `display/`.
+
+## Tools
+
+Every tool has the same shape, whatever its kind:
+
+- `name` and `description`: what agents and tool search see
+- input and output schemas as JSON Schema. Builtins derive theirs from Pydantic models, and MCP tools provide their own.
+- the secrets it needs, listed by name
+- `async run(inputs, secrets) -> output`
+
+Callers (automations, the "test this tool" endpoint, agents) go through the registry and never care which kind they're calling.
+
+| Kind | Where it lives | Examples |
+|---|---|---|
+| `builtin` | Python in `tools/builtin/`, in source control | weather, Google Calendar, Gmail, `llm_transform` |
+| `http` | Declarative definition in SQLite, run by `tools/http.py` | an API the user describes to the integration agent |
+| `mcp` | Remote MCP server config in SQLite, tool list cached there, called by `tools/mcp.py` | Notion, GitHub |
+| `code` (future) | User- or LLM-written Python in SQLite, run by `tools/sandbox/` | a custom scraper |
+
+```
+app/tools/
+  base.py          # Tool interface + registry
+  http.py          # executor for declarative HTTP tools
+  mcp.py           # generic remote MCP client: list_tools → cache, call_tool
+  builtin/
+    weather.py
+    google_calendar.py
+    gmail.py
+    llm_transform.py
+  sandbox/         # future: runner for user code
+```
+
+- **Builtins register themselves** with a decorator when imported. HTTP and code tools are loaded into the registry from SQLite.
+- **Tools never read the secrets table.** The caller passes in the secrets each tool needs. This matters most for sandboxed code.
+- **LLM transformations are a tool** (`llm_transform`), not a special automation step. To the automation executor, every step is just a tool call.
+- **Sandboxed code runs in a separate process**, with timeouts and resource limits and no access to the app, DB or other secrets. It is never `exec`'d in the server process.
+- **Credentials for OAuth and MCP tools** come from `auth/`. See [AUTHENTICATION.md](AUTHENTICATION.md).
+
+## Rendering
+
+A screen is an HTML/CSS template written by the layout agent and stored in SQLite. The React app does not render screens.
+
+```
+GET /render/{screen_id}
+  → load the screen template + current dashboard state
+  → fill the template (Jinja2 SandboxedEnvironment, autoescape on)
+  → return a standalone 800×480 HTML page
+```
+
+- **Preview:** the web app (the built React app, served by the same FastAPI server) shows `/render/{screen_id}` in an iframe.
+- **Display:** Playwright loads the same URL, takes a screenshot, converts it to 1-bit, and hands it to the driver. The preview and the panel are always the same page.
+- **Self-contained templates:** inline CSS, no JavaScript, no external fonts or assets. Rendering should work offline and need no waiting before the screenshot.
+- **Sandbox the templates:** they are LLM-generated, so they never get access to Python objects beyond the state passed in.
+- **Route order:** register `/render/...` and `/api/...` before the SPA's catch-all static route, so the React app doesn't swallow them.
+- **One browser:** launch a single Playwright browser at startup and reuse it for every refresh.
