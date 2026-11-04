@@ -24,7 +24,7 @@ backend/
 ## Responsibilities
 
 - **`models/`** is the source of truth for every artifact's shape. The same schemas define what `db/` stores, what `api/` validates, and the structured output the agents must produce. Agent output that doesn't validate is rejected before it's saved.
-- **`db/`** is the only code that talks to SQLite. Each repo module reads and writes one entity using `models/` types. Secrets are stored apart from tool definitions.
+- **`db/`** is the only code that talks to SQLite. Each repo module reads and writes one entity using `models/` types. Secrets are stored apart from tool definitions. It keeps two connections in WAL mode: a locked writer for transactions and a lock-free read-only reader, so reads never see another coroutine's uncommitted writes. Opening a transaction inside another raises instead of deadlocking; pass the open `conn` to helpers.
 - **`api/`** holds thin routers: tools, automations, screens, state, secrets, agents, display. They call `db/`, `tools/`, `runtime/`, `llm/` and `display/` directly. There is no `services/` layer until routes get bloated.
 - **`auth/`** gets and maintains credentials: OAuth sign-in (PKCE, `state` nonce, `/oauth/callback`, code exchange), token refresh, and connecting remote MCP servers. It writes to the secrets table, tracks each connection's health status, runs periodic health checks, and publishes `system.connections` to dashboard state. Design: [AUTHENTICATION.md](AUTHENTICATION.md).
 - **`tools/`** holds every kind of tool behind a single interface. See [Tools](#tools).

@@ -1,8 +1,16 @@
-"""SQLite connection and migrations.
+"""SQLite connections and migrations.
 
-One shared `aiosqlite` connection per process. Reads go straight through;
-writes use `transaction()`, which holds a lock so concurrent coroutines (API
-requests, the scheduler) can't interleave statements inside one transaction.
+Two `aiosqlite` connections per process, relying on WAL mode:
+
+- **Writer:** every write goes through `transaction()` (or `execute()`), which
+  holds a lock so concurrent coroutines (API requests, the scheduler) can't
+  interleave statements inside one transaction.
+- **Reader:** `fetchone()` / `fetchall()` use a separate read-only connection
+  and never wait for the lock. WAL gives each read the last *committed* data,
+  so no request can see another coroutine's half-finished transaction.
+
+Inside a transaction, `db.fetchone()` / `db.fetchall()` read through the writer
+instead, so code sees its own uncommitted writes.
 
 Migrations are numbered `.sql` files in `migrations/`, applied in order and
 tracked with `PRAGMA user_version`. To change the schema, add the next file
@@ -25,51 +33,95 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _MIGRATION_NAME = re.compile(r"^(\d+)_.+\.sql$")
 
 
+class NestedTransactionError(RuntimeError):
+    """A task tried to open a transaction while already inside one."""
+
+
 class Database:
-    def __init__(self, conn: aiosqlite.Connection):
-        self._conn = conn
+    def __init__(self, writer: aiosqlite.Connection):
+        self._writer = writer
+        self._reader: aiosqlite.Connection | None = None
         self._write_lock = asyncio.Lock()
+        # The task currently inside transaction(), used to detect re-entry.
+        self._tx_task: asyncio.Task | None = None
 
     @classmethod
     async def open(cls, path: str | Path) -> "Database":
-        """Open (creating if needed) the database at `path` and apply migrations.
-        Pass ":memory:" for tests."""
-        if str(path) != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-        conn = await aiosqlite.connect(path)
-        conn.row_factory = aiosqlite.Row
-        await conn.execute("PRAGMA foreign_keys = ON")
-        await conn.execute("PRAGMA journal_mode = WAL")
-        await conn.execute("PRAGMA busy_timeout = 5000")
-        db = cls(conn)
-        await db.migrate()
+        """Open (creating if needed) the database file at `path` and apply
+        migrations. Must be a real file: two connections can't share `:memory:`."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        writer = await aiosqlite.connect(path)
+        db = cls(writer)
+        try:
+            writer.row_factory = aiosqlite.Row
+            await writer.execute("PRAGMA foreign_keys = ON")
+            await writer.execute("PRAGMA journal_mode = WAL")
+            await writer.execute("PRAGMA busy_timeout = 5000")
+            await db.migrate()
+
+            reader = await aiosqlite.connect(path)
+            db._reader = reader
+            reader.row_factory = aiosqlite.Row
+            await reader.execute("PRAGMA busy_timeout = 5000")
+            await reader.execute("PRAGMA query_only = ON")
+        except BaseException:
+            await db.close()
+            raise
         return db
 
     async def close(self) -> None:
-        await self._conn.close()
+        if self._reader is not None:
+            await self._reader.close()
+        await self._writer.close()
 
-    # --- queries -------------------------------------------------------------
+    # --- reads ---------------------------------------------------------------
+
+    def _in_transaction(self) -> bool:
+        return self._tx_task is not None and self._tx_task is asyncio.current_task()
+
+    def _read_conn(self) -> aiosqlite.Connection:
+        # Read your own uncommitted writes inside a transaction; otherwise use
+        # the reader (absent only while migrating during open()).
+        if self._in_transaction() or self._reader is None:
+            return self._writer
+        return self._reader
 
     async def fetchone(self, sql: str, params: Iterable[Any] = ()) -> aiosqlite.Row | None:
-        async with self._conn.execute(sql, tuple(params)) as cur:
+        async with self._read_conn().execute(sql, tuple(params)) as cur:
             return await cur.fetchone()
 
     async def fetchall(self, sql: str, params: Iterable[Any] = ()) -> list[aiosqlite.Row]:
-        async with self._conn.execute(sql, tuple(params)) as cur:
+        async with self._read_conn().execute(sql, tuple(params)) as cur:
             return list(await cur.fetchall())
+
+    # --- writes --------------------------------------------------------------
 
     @asynccontextmanager
     async def transaction(self) -> AsyncGenerator[aiosqlite.Connection, None]:
-        """Run writes atomically: commits on success, rolls back on error."""
+        """Run writes atomically: commits on success, rolls back on error.
+
+        Keep the block to database work: the lock is held until it exits, so
+        awaiting a slow tool call or HTTP request inside it stalls every write.
+        """
+        if self._in_transaction():
+            raise NestedTransactionError(
+                "already inside a transaction; use its `conn` instead of opening another"
+            )
         async with self._write_lock:
-            await self._conn.execute("BEGIN")
+            self._tx_task = asyncio.current_task()
             try:
-                yield self._conn
-            except BaseException:
-                await self._conn.rollback()
-                raise
-            else:
-                await self._conn.commit()
+                await self._writer.execute("BEGIN")
+                try:
+                    yield self._writer
+                except BaseException:
+                    await self._writer.rollback()
+                    raise
+                else:
+                    await self._writer.commit()
+            finally:
+                self._tx_task = None
 
     async def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
         """Run a single write in its own transaction. Returns the affected row count."""
