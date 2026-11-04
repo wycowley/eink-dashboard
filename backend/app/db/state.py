@@ -1,0 +1,60 @@
+"""Dashboard state: a JSON value per key. Keys are dotted by convention
+(e.g. "weather.today", "system.connections")."""
+
+from typing import Any
+
+from app.models import StateEntry
+
+from .database import Database, from_json, now, to_json
+
+
+def _row_to_entry(row) -> StateEntry:
+    return StateEntry(
+        key=row["key"],
+        value=from_json(row["value"]),
+        source=row["source"],
+        stale=bool(row["stale"]),
+        updated_at=row["updated_at"],
+    )
+
+
+async def set(db: Database, key: str, value: Any, *, source: str | None = None) -> StateEntry:
+    """Write a value. Writing always clears the stale flag."""
+    await db.execute(
+        "INSERT INTO state (key, value, source, stale, updated_at) VALUES (?, ?, ?, 0, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, source = excluded.source, "
+        "stale = 0, updated_at = excluded.updated_at",
+        (key, to_json(value), source, now()),
+    )
+    return await get(db, key)
+
+
+async def get(db: Database, key: str) -> StateEntry | None:
+    row = await db.fetchone("SELECT * FROM state WHERE key = ?", (key,))
+    return _row_to_entry(row) if row else None
+
+
+async def list_all(db: Database, *, prefix: str | None = None) -> list[StateEntry]:
+    if prefix:
+        # Escape LIKE wildcards so "a_b" doesn't match "axb".
+        escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = await db.fetchall(
+            "SELECT * FROM state WHERE key LIKE ? ESCAPE '\\' ORDER BY key", (escaped + "%",)
+        )
+    else:
+        rows = await db.fetchall("SELECT * FROM state ORDER BY key")
+    return [_row_to_entry(r) for r in rows]
+
+
+async def snapshot(db: Database) -> dict[str, Any]:
+    """All state as {key: value}: what a screen template is rendered against."""
+    return {e.key: e.value for e in await list_all(db)}
+
+
+async def mark_stale(db: Database, *, source: str) -> int:
+    """Flag every value written by `source` as stale (its producer is failing)."""
+    return await db.execute("UPDATE state SET stale = 1 WHERE source = ?", (source,))
+
+
+async def delete(db: Database, key: str) -> bool:
+    return await db.execute("DELETE FROM state WHERE key = ?", (key,)) > 0

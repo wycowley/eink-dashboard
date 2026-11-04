@@ -48,10 +48,11 @@ The single source of data for display. It holds both raw data (an email list, tr
 
 ### Screens
 
-Layout definitions that bind state keys to visual elements sized for the e-ink panel. Supports:
+A screen is a canvas of **widgets**: small reusable templates that read state. Each widget is placed in a pixel box, and users can drag and resize widgets in the web app. Supports:
 
 - multiple screens with scheduling (e.g. a different screen per day)
-- conditional screens or notifications that appear only when a state condition is true (e.g. a new email arrived)
+- conditional widgets that appear only when a state condition is true (e.g. a "new mail" badge), drawn over others by z-order
+- conditional screens for whole-display takeovers
 
 ## LLM usage
 
@@ -89,4 +90,5 @@ _Record architecture decisions here as they're made (date, decision, rationale).
 
 - **2026-10-30: Process manager runs inside the FastAPI process.** It's an async background task started from the app's lifespan. Why: it's simpler to deploy on the Pi (one service), it shares the DB connection and app code directly, and it avoids running a second Python process on a 2GB device. The cost is less isolation, which per-run timeouts and exception handling make up for. Revisit if automations start blocking the event loop or memory pressure becomes a problem.
 - **2026-10-30: OAuth via a GitHub Pages relay + PKCE, using project-owned OAuth apps.** Why: providers need a fixed public `redirect_uri`, and the Pi is only reachable on the home network. A static relay forwards the browser back to the Pi. Users only click "Sign in." See [AUTHENTICATION.md](AUTHENTICATION.md).
+- **2026-11-03: Screens are composed of placed widgets; layouts are stored in pixels.** A widget is a reusable template; a screen is a list of placements (widget, pixel box, optional condition, z). Why: users can drag widgets around, widgets are reused across screens, and most "conditional screens" become conditional widgets. Pixels are the panel's fixed native unit, so the snapping grid lives in the frontend and the layout agent's prompt and can change without migrating layouts. Placements are a table (not JSON) so a widget in use can't be deleted.
 - **2026-10-30: Remote MCP servers only, no local stdio servers.** Why: memory on a 2GB Pi, and no extra runtimes to install. Servers are added as data (no code per server), with sign-in via Dynamic Client Registration through the same relay.

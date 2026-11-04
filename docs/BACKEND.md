@@ -10,7 +10,7 @@ backend/
     main.py          # FastAPI app; lifespan starts the scheduler + Playwright browser
     config.py        # settings (paths, refresh interval, LLM model, etc.)
 
-    models/          # Pydantic schemas: Tool, Automation, Screen, StateEntry, Connection, Secret
+    models/          # Pydantic schemas: Tool, Automation, Widget, Screen, Placement, StateEntry, Connection
     db/              # SQLite connection, schema/migrations, one repo module per entity
     api/             # FastAPI routers, one per resource
     auth/            # OAuth (PKCE, relay callback, token refresh), MCP server connect/registration
@@ -47,7 +47,7 @@ backend/
 - `llm/` → `tools/` (registry/catalog only), `db/`, `models/`
 - `tools/` → `llm.client` (only), `db/` (loading HTTP/code tool definitions), `models/`
 - `display/` → `db/`, `models/`
-- `models/` imports nothing from the app.
+- `models/` imports nothing from the app except constants in `config.py` (e.g. panel size). `config.py` imports nothing from the app.
 - Nothing imports `api/`.
 - `runtime/` never imports `display/` or the agents in `llm/`. The scheduler loop in the lifespan runs due automations, then calls `display/`.
 
@@ -90,14 +90,19 @@ app/tools/
 
 ## Rendering
 
-A screen is an HTML/CSS template written by the layout agent and stored in SQLite. The React app does not render screens.
+A **widget** is a small HTML/CSS template (written by the layout agent, stored in SQLite). A **screen** is a list of **placements**: a widget in a pixel box (`x, y, w, h`) on the 800×480 panel, with an optional state condition and a `z` order. Layouts are stored in pixels. Grid snapping is a frontend (and layout-agent prompt) concern, so changing the grid never invalidates stored layouts. The React app does not render screens.
 
 ```
 GET /render/{screen_id}
-  → load the screen template + current dashboard state
-  → fill the template (Jinja2 SandboxedEnvironment, autoescape on)
+  → load the screen, its placements' widgets, and current dashboard state
+  → drop placements whose condition is false (they leave a gap)
+  → fill each widget template with state, width, height (Jinja2 SandboxedEnvironment, autoescape on)
+  → position each in an absolutely-placed box, ordered by z
   → return a standalone 800×480 HTML page
 ```
+
+- Placements reference widgets by id, so editing a widget updates every screen that uses it. A widget can't be deleted while a screen places it.
+- Each placement has its own id and is edited on its own (`db/placements.py`: add, partial update, remove), so a drag or a targeted agent edit touches one row and concurrent edits don't overwrite each other. Replacing the whole layout is a separate, explicit operation. Updating a screen's own fields never touches its placements.
 
 - **Preview:** the web app (the built React app, served by the same FastAPI server) shows `/render/{screen_id}` in an iframe.
 - **Display:** Playwright loads the same URL, takes a screenshot, converts it to 1-bit, and hands it to the driver. The preview and the panel are always the same page.

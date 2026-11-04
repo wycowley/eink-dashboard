@@ -19,7 +19,7 @@ Everything flows through **dashboard state**. Keep the boundaries between these 
 1. **Tools**: callable units behind one interface. They come in three kinds: `builtin` (Python in source control: weather, Google Calendar/Gmail, LLM transform), `http` (declarative API-call definitions in SQLite), and `code` (future: sandboxed user code). They are _not_ run on their own. They are a toolkit that agents use when building automations and answering questions. If the tool count grows, add tool search rather than loading every tool into the context window.
 2. **Automations**: scheduled (or on-demand) jobs that call tools and/or LLMs and **always write their results into dashboard state**. Computed state (e.g. an LLM summary of raw emails in state) is produced by automations too.
 3. **Dashboard state**: the only data screens can read. Raw values (weather, next train, email list) and computed values (summaries) both live here.
-4. **Screens**: layouts that render state to the e-ink display. Multiple screens can be swapped (e.g. per day). Conditional screens or short-lived notifications show when state meets a condition.
+4. **Screens**: layouts that render state to the e-ink display. A screen is a canvas of placed **widgets** (reusable templates in pixel boxes) that users can drag around. Multiple screens can be swapped (e.g. per day). Widgets (and whole screens) can be conditional on state.
 
 Data flow: `Tools → Automations → Dashboard state → Screens → e-ink`.
 
