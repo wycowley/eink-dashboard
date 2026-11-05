@@ -1,13 +1,15 @@
 import pytest
 from pydantic import ValidationError
 
-from app.db import automations, connections, secrets, state, tools
-from app.db.database import Database, _migrations
+from app.db import automations, connections, namespaces, secrets, state, tools
+from app.db.database import Database, _migrations, _split_sql
+from app.db.namespaces import NamespaceInUse
 from app.models import (
     AutomationCreate,
     AutomationStep,
     ConnectionCreate,
     IntervalSchedule,
+    NamespaceCreate,
     ToolCreate,
 )
 
@@ -23,11 +25,19 @@ async def test_migrations_apply_and_are_idempotent(tmp_path):
     await db.close()
 
 
+async def _namespace(db, name="todoist"):
+    return await namespaces.create(
+        db, NamespaceCreate(name=name, description=f"Manage {name} tasks and projects.")
+    )
+
+
 async def test_tool_crud(db):
+    ns = await _namespace(db)
     data = ToolCreate(
         name="todoist_tasks",
         description="List open Todoist tasks",
         kind="http",
+        namespace_id=ns.id,
         secrets=["api_key"],
         config={"url": "https://api.todoist.com/rest/v2/tasks"},
     )
@@ -44,7 +54,89 @@ async def test_tool_crud(db):
 
 def test_tool_config_validated_per_kind():
     with pytest.raises(ValidationError):
-        ToolCreate(name="bad", description="", kind="http", config={"method": "GET"})
+        ToolCreate(
+            name="bad", description="", kind="http", namespace_id="n", config={"method": "GET"}
+        )
+
+
+async def test_namespace_crud_and_tool_grouping(db):
+    todoist, weather = await _namespace(db, "todoist"), await _namespace(db, "open_meteo")
+    assert (await namespaces.get_by_name(db, "open_meteo")).id == weather.id
+    assert [n.name for n in await namespaces.list_all(db)] == ["open_meteo", "todoist"]
+
+    tool = await tools.create(
+        db,
+        ToolCreate(
+            name="forecast",
+            description="Daily forecast for a location",
+            kind="http",
+            namespace_id=weather.id,
+            config={"url": "https://api.open-meteo.com/v1/forecast"},
+        ),
+    )
+    assert [t.name for t in await tools.list_by_namespace(db, weather.id)] == ["forecast"]
+    assert await tools.list_by_namespace(db, todoist.id) == []
+
+    updated = await namespaces.update(
+        db, weather.id, NamespaceCreate(name="weather_api", description="Weather data.")
+    )
+    assert updated.name == "weather_api"
+
+    with pytest.raises(NamespaceInUse) as exc:
+        await namespaces.delete(db, weather.id)
+    assert exc.value.tool_names == ["forecast"]
+
+    await tools.delete(db, tool.id)
+    assert await namespaces.delete(db, weather.id)
+
+
+async def test_tool_requires_existing_namespace(db):
+    with pytest.raises(Exception, match="FOREIGN KEY"):
+        await tools.create(
+            db,
+            ToolCreate(
+                name="orphan",
+                description="x",
+                kind="http",
+                namespace_id="missing",
+                config={"url": "https://example.com"},
+            ),
+        )
+
+
+def test_namespace_validation():
+    with pytest.raises(ValidationError):
+        NamespaceCreate(name="Bad Name", description="x")
+    with pytest.raises(ValidationError):
+        NamespaceCreate(name="ok", description="")
+
+
+async def test_namespace_migration_parks_existing_tools(tmp_path):
+    db = await Database.open(tmp_path / "x.db")
+    # Roll back to schema 1 with a tool already in it, then re-migrate.
+    async with db.transaction() as conn:
+        await conn.execute("DROP TABLE tools")
+        await conn.execute("DROP TABLE namespaces")
+        schema_1 = _migrations()[0][1].read_text()
+        tools_ddl = next(s for s in _split_sql(schema_1) if s.startswith("CREATE TABLE tools"))
+        await conn.execute(tools_ddl)
+        await conn.execute(
+            "INSERT INTO tools (id, name, description, kind, input_schema, output_schema, "
+            "config, created_at, updated_at) VALUES ('t1', 'old', 'd', 'http', '{}', '{}', "
+            "'{\"url\": \"https://x\"}', '2026-01-01T00:00:00+00:00', "
+            "'2026-01-01T00:00:00+00:00')"
+        )
+        await conn.execute("PRAGMA user_version = 1")
+    await db.migrate()
+
+    tool = await tools.get(db, "t1")
+    assert tool.namespace_id == "uncategorized"
+    assert (await namespaces.get(db, "uncategorized")).name == "uncategorized"
+    await db.close()
+
+
+async def test_namespace_migration_skips_placeholder_when_no_tools(db):
+    assert await namespaces.list_all(db) == []
 
 
 async def test_automation_crud_and_run_record(db):

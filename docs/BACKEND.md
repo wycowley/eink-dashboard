@@ -10,7 +10,7 @@ backend/
     main.py          # FastAPI app; lifespan starts the scheduler + Playwright browser
     config.py        # settings (paths, refresh interval, LLM model, etc.)
 
-    models/          # Pydantic schemas: Tool, Automation, Widget, Screen, Placement, StateEntry, Connection
+    models/          # Pydantic schemas: Tool, Namespace, Automation, Widget, Screen, Placement, StateEntry, Connection
     db/              # SQLite connection, schema/migrations, one repo module per entity
     api/             # FastAPI routers, one per resource
     auth/            # OAuth (PKCE, relay callback, token refresh), MCP server connect/registration
@@ -56,6 +56,7 @@ backend/
 Every tool has the same shape, whatever its kind:
 
 - `name` and `description`: what agents and tool search see
+- a namespace (see below)
 - input and output schemas as JSON Schema. Builtins derive theirs from Pydantic models, and MCP tools provide their own.
 - the secrets it needs, listed by name
 - `async run(inputs, secrets) -> output`
@@ -82,6 +83,7 @@ app/tools/
   sandbox/         # future: runner for user code
 ```
 
+- **Every tool belongs to a namespace**: a group named for a service or API ("the things you can do with X"), with its own description. Agents get tools as Responses API `namespace` entries with each function set to `defer_loading: true`, plus the hosted `tool_search` tool. The model sees only namespace names and descriptions until it loads one, so namespace and tool descriptions are what make tools findable. Keep each namespace under ~10 tools. Namespaces are separate from connections: connections handle auth, a keyless API still needs a namespace, and two accounts for one service share one. Stored namespaces live in the `namespaces` table; builtins declare theirs in code.
 - **Builtins register themselves** with a decorator when imported. HTTP and code tools are loaded into the registry from SQLite.
 - **Tools never read the secrets table.** The caller passes in the secrets each tool needs. This matters most for sandboxed code.
 - **LLM transformations are a tool** (`llm_transform`), not a special automation step. To the automation executor, every step is just a tool call.

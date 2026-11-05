@@ -5,7 +5,7 @@ from app.models import Tool, ToolCreate
 from .database import Database, from_json, new_id, now, to_json
 
 _COLUMNS = (
-    "name, description, kind, input_schema, output_schema, secrets, connection_id, config"
+    "name, description, kind, namespace_id, input_schema, output_schema, secrets, connection_id, config"
 )
 
 
@@ -15,6 +15,7 @@ def _row_to_tool(row) -> Tool:
         name=row["name"],
         description=row["description"],
         kind=row["kind"],
+        namespace_id=row["namespace_id"],
         input_schema=from_json(row["input_schema"]),
         output_schema=from_json(row["output_schema"]),
         secrets=from_json(row["secrets"]),
@@ -30,6 +31,7 @@ def _values(data: ToolCreate) -> tuple:
         data.name,
         data.description,
         data.kind,
+        data.namespace_id,
         to_json(data.input_schema),
         to_json(data.output_schema),
         to_json(data.secrets),
@@ -42,7 +44,7 @@ async def create(db: Database, data: ToolCreate) -> Tool:
     tool_id, ts = new_id(), now()
     await db.execute(
         f"INSERT INTO tools (id, {_COLUMNS}, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (tool_id, *_values(data), ts, ts),
     )
     return await get(db, tool_id)
@@ -63,10 +65,18 @@ async def list_all(db: Database) -> list[Tool]:
     return [_row_to_tool(r) for r in rows]
 
 
+async def list_by_namespace(db: Database, namespace_id: str) -> list[Tool]:
+    rows = await db.fetchall(
+        "SELECT * FROM tools WHERE namespace_id = ? ORDER BY name", (namespace_id,)
+    )
+    return [_row_to_tool(r) for r in rows]
+
+
 async def update(db: Database, tool_id: str, data: ToolCreate) -> Tool | None:
     count = await db.execute(
-        "UPDATE tools SET name = ?, description = ?, kind = ?, input_schema = ?, "
-        "output_schema = ?, secrets = ?, connection_id = ?, config = ?, updated_at = ? "
+        "UPDATE tools SET name = ?, description = ?, kind = ?, namespace_id = ?, "
+        "input_schema = ?, output_schema = ?, secrets = ?, connection_id = ?, config = ?, "
+        "updated_at = ? "
         "WHERE id = ?",
         (*_values(data), now(), tool_id),
     )

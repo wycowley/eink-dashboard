@@ -14,6 +14,7 @@ from .automation import (
     Schedule,
 )
 from .connection import Connection, ConnectionCreate, ConnectionStatus
+from .namespace import Namespace, NamespaceCreate
 from .placement import Placement, PlacementCreate, PlacementUpdate
 from .screen import Screen, ScreenCreate, ScreenRules, ScreenUpdate
 from .state import StateCondition, StateEntry
@@ -30,6 +31,8 @@ __all__ = [
     "HttpToolConfig",
     "IntervalSchedule",
     "ManualSchedule",
+    "Namespace",
+    "NamespaceCreate",
     "Placement",
     "PlacementCreate",
     "PlacementUpdate",
