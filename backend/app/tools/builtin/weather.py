@@ -1,7 +1,7 @@
 """Current weather conditions, via OpenWeatherMap's free "current weather" API.
 
-Needs one secret, `api_key`, from an `api_key`-type connection to the
-"openweathermap" provider (https://openweathermap.org/api).
+Needs one secret, `weather_api_key`: an OpenWeatherMap API key
+(https://openweathermap.org/api), stored on the connection the tool is linked to.
 """
 
 from typing import Literal
@@ -41,7 +41,7 @@ class WeatherTool:
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(
                 _API_URL,
-                params={"q": data.location, "appid": secrets["api_key"], "units": data.units},
+                params={"q": data.location, "appid": secrets["weather_api_key"], "units": data.units},
             )
             resp.raise_for_status()
             body = resp.json()

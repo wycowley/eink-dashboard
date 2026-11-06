@@ -49,8 +49,22 @@ export class ConnectionsTab {
   protected setSecret(c: Connection): void {
     this.store.prefill({
       method: 'PUT',
-      path: `/connections/${c.id}/secrets/api_key`,
+      path: `/connections/${c.id}/secrets/${this.suggestedSecretName(c)}`,
       body: pretty({ value: '' }),
     });
+  }
+
+  /** A secret a linked tool needs (missing ones first), else one it already has. */
+  private suggestedSecretName(c: Connection): string {
+    const needed = this.store
+      .tools()
+      .filter((t) => t.connection_id === c.id)
+      .flatMap((t) => t.secrets);
+    return (
+      needed.find((name) => !c.secret_names.includes(name)) ??
+      needed[0] ??
+      c.secret_names[0] ??
+      'service_api_key'
+    );
   }
 }

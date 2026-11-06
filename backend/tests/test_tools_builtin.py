@@ -29,7 +29,7 @@ async def test_weather_run_calls_openweathermap_and_maps_output(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
 
-    output = await WeatherTool().run({"location": "London,GB"}, {"api_key": "secret"})
+    output = await WeatherTool().run({"location": "London,GB"}, {"weather_api_key": "secret"})
 
     assert captured["url"] == "https://api.openweathermap.org/data/2.5/weather"
     assert captured["params"] == {"q": "London,GB", "appid": "secret", "units": "metric"}
@@ -47,7 +47,7 @@ async def test_weather_run_calls_openweathermap_and_maps_output(monkeypatch):
 
 async def test_weather_rejects_bad_units():
     with pytest.raises(ValidationError):
-        await WeatherTool().run({"location": "London", "units": "kelvin"}, {"api_key": "x"})
+        await WeatherTool().run({"location": "London", "units": "kelvin"}, {"weather_api_key": "x"})
 
 
 async def test_weather_raises_on_http_error(monkeypatch):
@@ -57,4 +57,4 @@ async def test_weather_raises_on_http_error(monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
 
     with pytest.raises(httpx.HTTPStatusError):
-        await WeatherTool().run({"location": "London"}, {"api_key": "bad"})
+        await WeatherTool().run({"location": "London"}, {"weather_api_key": "bad"})

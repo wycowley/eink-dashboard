@@ -66,7 +66,9 @@ class ToolCreate(Model):
     namespace_id: str
     input_schema: dict[str, Any] = Field(default_factory=lambda: {"type": "object", "properties": {}})
     output_schema: dict[str, Any] = Field(default_factory=dict)
-    # Names of the secrets `run()` needs, e.g. ["api_key"]. Values come from the connection.
+    # Names of the secrets `run()` needs, e.g. ["weather_api_key"]. Values come from the
+    # connection. Names say what the secret is for (not just "api_key"), so agents can
+    # tell them apart when wiring up tools and automations.
     secrets: list[str] = Field(default_factory=list)
     connection_id: str | None = None
     config: dict[str, Any]

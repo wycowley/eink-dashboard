@@ -38,7 +38,7 @@ async def test_tool_crud(db):
         description="List open Todoist tasks",
         kind="http",
         namespace_id=ns.id,
-        secrets=["api_key"],
+        secrets=["todoist_api_key"],
         config={"url": "https://api.todoist.com/rest/v2/tasks"},
     )
     tool = await tools.create(db, data)
@@ -178,12 +178,12 @@ async def test_connection_secrets_and_cascade(db):
     conn = await connections.create(
         db, ConnectionCreate(type="api_key", provider="todoist", display_name="Todoist")
     )
-    await secrets.set(db, conn.id, "api_key", "abc")
-    await secrets.set(db, conn.id, "api_key", "def")
-    assert await secrets.get_for_connection(db, conn.id) == {"api_key": "def"}
+    await secrets.set(db, conn.id, "todoist_api_key", "abc")
+    await secrets.set(db, conn.id, "todoist_api_key", "def")
+    assert await secrets.get_for_connection(db, conn.id) == {"todoist_api_key": "def"}
 
     got = await connections.get(db, conn.id)
-    assert got.secret_names == ["api_key"]
+    assert got.secret_names == ["todoist_api_key"]
     assert "def" not in got.model_dump_json()  # secret values never on the model
 
     await secrets.set_many(db, conn.id, {"token": "t"})

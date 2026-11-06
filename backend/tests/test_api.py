@@ -48,7 +48,7 @@ def test_builtin_weather_tool_is_seeded_and_readonly(client):
     listed = client.get("/api/tools").json()
     weather = next(t for t in listed if t["name"] == "weather")
     assert weather["kind"] == "builtin"
-    assert weather["secrets"] == ["api_key"]
+    assert weather["secrets"] == ["weather_api_key"]
     assert weather["connection_id"] is None
 
     body = {
@@ -138,9 +138,9 @@ def test_connection_secrets_are_write_only(client):
     ).json()
     cid = conn["id"]
 
-    resp = client.put(f"/api/connections/{cid}/secrets/api_key", json={"value": "sk-secret"})
+    resp = client.put(f"/api/connections/{cid}/secrets/weather_api_key", json={"value": "sk-secret"})
     assert resp.status_code == 200
-    assert resp.json()["secret_names"] == ["api_key"]
+    assert resp.json()["secret_names"] == ["weather_api_key"]
     assert "sk-secret" not in resp.text
 
     replaced = client.put(f"/api/connections/{cid}/secrets", json={"a": "1", "b": "2"}).json()

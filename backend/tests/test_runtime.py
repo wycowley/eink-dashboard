@@ -34,7 +34,7 @@ async def _link_weather_key(db, key="sekrit-key"):
     conn = await connections.create(
         db, ConnectionCreate(type="api_key", provider="openweathermap", display_name="OWM")
     )
-    await secrets.set(db, conn.id, "api_key", key)
+    await secrets.set(db, conn.id, "weather_api_key", key)
     await tools.set_connection(db, "weather", conn.id)
     return conn
 
@@ -140,7 +140,7 @@ def test_api_link_connection_test_tool_and_run(tmp_path, monkeypatch):
             "/api/connections",
             json={"type": "api_key", "provider": "openweathermap", "display_name": "OWM"},
         ).json()
-        client.put(f"/api/connections/{conn['id']}/secrets/api_key", json={"value": "k"})
+        client.put(f"/api/connections/{conn['id']}/secrets/weather_api_key", json={"value": "k"})
 
         # Not linked yet: a clear 422.
         resp = client.post("/api/tools/weather/test", json={"inputs": {"location": "London"}})
@@ -177,7 +177,7 @@ def test_scheduler_runs_in_the_app(tmp_path, monkeypatch):
             "/api/connections",
             json={"type": "api_key", "provider": "openweathermap", "display_name": "OWM"},
         ).json()
-        client.put(f"/api/connections/{conn['id']}/secrets/api_key", json={"value": "k"})
+        client.put(f"/api/connections/{conn['id']}/secrets/weather_api_key", json={"value": "k"})
         client.put("/api/tools/weather/connection", json={"connection_id": conn["id"]})
         client.post(
             "/api/automations",
