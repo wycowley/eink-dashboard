@@ -1,0 +1,37 @@
+@if (store.tools().length) {
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Kind</th><th>Namespace</th><th>Description</th><th>Secrets</th><th></th></tr>
+      </thead>
+      <tbody>
+        @for (t of store.tools(); track t.id) {
+          <tr class="row" [class.expanded]="open() === t.id" (click)="toggle(t.id)">
+            <td class="mono nowrap">{{ t.name }}</td>
+            <td><app-badge>{{ t.kind }}</app-badge></td>
+            <td class="mono muted">{{ t.namespace_id }}</td>
+            <td>{{ t.description }}</td>
+            <td class="nowrap">
+              @if (!t.secrets.length) {
+                <span class="muted">none</span>
+              } @else if (connectionName(t.connection_id); as conn) {
+                <span class="mono">{{ t.secrets.join(', ') }}</span> via {{ conn }}
+              } @else {
+                <app-badge tone="warn">no connection</app-badge>
+              }
+            </td>
+            <td class="actions">
+              <button class="btn small primary" (click)="$event.stopPropagation(); test(t)">Test…</button>
+              <button class="btn small" (click)="$event.stopPropagation(); link(t)">Link connection…</button>
+            </td>
+          </tr>
+          @if (open() === t.id) {
+            <tr class="expanded"><td colspan="6"><app-json-view [value]="t" /></td></tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+} @else {
+  <div class="empty">No tools.</div>
+}

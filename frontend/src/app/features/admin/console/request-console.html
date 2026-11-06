@@ -1,0 +1,62 @@
+<section class="panel">
+  <div class="panel-head">
+    <h2>Request console</h2>
+    <span class="spacer"></span>
+    <span class="muted small">⌘↵ to send</span>
+  </div>
+
+  <form class="console" (submit)="$event.preventDefault(); send()" (keydown.meta.enter)="send()" (keydown.control.enter)="send()">
+    <div class="console-line">
+      <select class="input" aria-label="HTTP method" (change)="update({ method: $any($event.target).value })">
+        @for (m of methods; track m) {
+          <option [value]="m" [selected]="m === draft().method">{{ m }}</option>
+        }
+      </select>
+      <label class="path">
+        <span>/api</span>
+        <input aria-label="Path" spellcheck="false" placeholder="/state" [value]="draft().path" (input)="update({ path: $any($event.target).value })" />
+      </label>
+      <button class="btn primary" type="submit" [disabled]="sending()">
+        {{ sending() ? 'Sending…' : 'Send' }}
+      </button>
+    </div>
+
+    @if (hasBody()) {
+      <textarea class="input" aria-label="Request body" spellcheck="false" placeholder='JSON body, e.g. {"value": 1}'
+        [value]="draft().body" (input)="update({ body: $any($event.target).value })"></textarea>
+    }
+
+    @if (error(); as e) {
+      <div class="error-text">{{ e }}</div>
+    }
+
+    @if (response(); as r) {
+      <div class="response-meta">
+        <app-badge [tone]="tone(r.status)">{{ r.status || 'no response' }}</app-badge>
+        <span>{{ r.ms }} ms</span>
+      </div>
+      <app-json-view [value]="r.body" />
+    } @else if (!error()) {
+      <div class="muted small">
+        Send any request to the backend. Buttons in the tables fill this in for you.
+      </div>
+    }
+  </form>
+
+  @if (history().length) {
+    <div class="history">
+      <div class="panel-head">
+        <h2>History</h2>
+        <span class="spacer"></span>
+        <button class="btn small" (click)="history.set([])">Clear</button>
+      </div>
+      @for (h of history(); track $index) {
+        <button class="history-item" title="Load into console" (click)="load(h)">
+          <span class="method">{{ h.method }}</span>
+          <span class="p">{{ h.path }}</span>
+          <app-badge [tone]="tone(h.status)">{{ h.status || '—' }}</app-badge>
+        </button>
+      }
+    </div>
+  }
+</section>

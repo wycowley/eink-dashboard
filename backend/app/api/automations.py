@@ -1,11 +1,11 @@
 """Automations. Run status fields (`status`, `last_run_*`) are written by the runtime, not here."""
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 
 from app.db import automations
 from app.models import Automation, AutomationCreate
 
-from .deps import DB
+from .deps import DB, AutomationRunner
 from .errors import found
 
 router = APIRouter(prefix="/automations", tags=["automations"])
@@ -38,8 +38,9 @@ async def delete_automation(db: DB, automation_id: str) -> None:
 
 
 @router.post("/{automation_id}/run")
-async def run_automation(db: DB, automation_id: str) -> Automation:
-    """Run now, regardless of schedule, and return the automation with its run result."""
-    found(await automations.get(db, automation_id), "automation", automation_id)
-    # TODO: hand off to the runtime/ executor and return the updated automation.
-    raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "automation runs aren't implemented yet")
+async def run_automation(db: DB, runner: AutomationRunner, automation_id: str) -> Automation:
+    """Run now, regardless of schedule or `enabled`, and return the automation with
+    its run result. A failed run is still a 200: see `last_run_status`/`last_error`."""
+    automation = found(await automations.get(db, automation_id), "automation", automation_id)
+    await runner.run(automation)
+    return await automations.get(db, automation_id)

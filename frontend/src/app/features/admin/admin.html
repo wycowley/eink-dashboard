@@ -1,0 +1,48 @@
+<div class="admin">
+  <header class="admin-header">
+    <h1>E-ink Dashboard · Admin</h1>
+    <span class="health">
+      <span class="dot" [class.ok]="store.health()?.ok" [class.err]="!!store.loadError()"></span>
+      @if (store.health(); as h) {
+        backend ok · schema v{{ h.schema_version }}
+      } @else if (store.loadError()) {
+        backend unreachable
+      } @else {
+        connecting…
+      }
+    </span>
+    <span class="spacer"></span>
+    @if (loadedAgo(); as t) {
+      <span class="muted small">loaded {{ t }}</span>
+    }
+    <label class="toggle">
+      <input type="checkbox" [checked]="store.autoRefresh()" (change)="store.autoRefresh.set($any($event.target).checked)" />
+      Auto-refresh ({{ store.refreshMs / 1000 }}s)
+    </label>
+    <button class="btn" (click)="store.load()">Refresh</button>
+  </header>
+
+  <main class="admin-body">
+    <section class="panel">
+      <nav class="tabs">
+        @for (t of tabs(); track t.id) {
+          <button class="tab" [class.active]="tab() === t.id" (click)="tab.set(t.id)">
+            {{ t.label }}<span class="count">{{ t.count }}</span>
+          </button>
+        }
+      </nav>
+      @if (store.loadError(); as e) {
+        <div class="tab-toolbar error-text">{{ e }}</div>
+      }
+      @switch (tab()) {
+        @case ('state') { <app-state-tab /> }
+        @case ('automations') { <app-automations-tab /> }
+        @case ('tools') { <app-tools-tab /> }
+        @case ('connections') { <app-connections-tab /> }
+        @case ('namespaces') { <app-namespaces-tab /> }
+      }
+    </section>
+
+    <app-request-console />
+  </main>
+</div>

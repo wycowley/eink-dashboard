@@ -1,0 +1,26 @@
+@if (store.namespaces().length) {
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Description</th><th>Tools</th><th>Id</th></tr>
+      </thead>
+      <tbody>
+        @for (n of store.namespaces(); track n.id) {
+          <tr class="row" [class.expanded]="open() === n.id" (click)="toggle(n.id)">
+            <td class="mono">{{ n.name }}</td>
+            <td>{{ n.description }}</td>
+            <td class="mono">
+              @if (toolNames(n.id); as names) { {{ names }} } @else { <span class="muted">none</span> }
+            </td>
+            <td class="mono muted">{{ n.id }}</td>
+          </tr>
+          @if (open() === n.id) {
+            <tr class="expanded"><td colspan="4"><app-json-view [value]="n" /></td></tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+} @else {
+  <div class="empty">No namespaces.</div>
+}

@@ -92,7 +92,7 @@ app/tools/
 
 ## Rendering
 
-A **widget** is a small HTML/CSS template (written by the layout agent, stored in SQLite). A **screen** is a list of **placements**: a widget in a pixel box (`x, y, w, h`) on the 800×480 panel, with an optional state condition and a `z` order. Layouts are stored in pixels. Grid snapping is a frontend (and layout-agent prompt) concern, so changing the grid never invalidates stored layouts. The React app does not render screens.
+A **widget** is a small HTML/CSS template (written by the layout agent, stored in SQLite). A **screen** is a list of **placements**: a widget in a pixel box (`x, y, w, h`) on the 800×480 panel, with an optional state condition and a `z` order. Layouts are stored in pixels. Grid snapping is a frontend (and layout-agent prompt) concern, so changing the grid never invalidates stored layouts. The Angular app does not render screens.
 
 ```
 GET /render/{screen_id}
@@ -106,9 +106,9 @@ GET /render/{screen_id}
 - Placements reference widgets by id, so editing a widget updates every screen that uses it. A widget can't be deleted while a screen places it.
 - Each placement has its own id and is edited on its own (`db/placements.py`: add, partial update, remove), so a drag or a targeted agent edit touches one row and concurrent edits don't overwrite each other. Replacing the whole layout is a separate, explicit operation. Updating a screen's own fields never touches its placements.
 
-- **Preview:** the web app (the built React app, served by the same FastAPI server) shows `/render/{screen_id}` in an iframe.
+- **Preview:** the web app (the built Angular app, served by the same FastAPI server) shows `/render/{screen_id}` in an iframe.
 - **Display:** Playwright loads the same URL, takes a screenshot, converts it to 1-bit, and hands it to the driver. The preview and the panel are always the same page.
 - **Self-contained templates:** inline CSS, no JavaScript, no external fonts or assets. Rendering should work offline and need no waiting before the screenshot.
 - **Sandbox the templates:** they are LLM-generated, so they never get access to Python objects beyond the state passed in.
-- **Route order:** register `/render/...` and `/api/...` before the SPA's catch-all static route, so the React app doesn't swallow them.
+- **Route order:** register `/render/...` and `/api/...` before the SPA's catch-all static route, so the web app doesn't swallow them.
 - **One browser:** launch a single Playwright browser at startup and reuse it for every refresh.

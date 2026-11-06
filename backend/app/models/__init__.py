@@ -18,13 +18,14 @@ from .namespace import Namespace, NamespaceCreate
 from .placement import Placement, PlacementCreate, PlacementUpdate
 from .screen import Screen, ScreenCreate, ScreenRules, ScreenUpdate
 from .state import StateCondition, StateEntry
-from .tool import HttpToolConfig, Tool, ToolCreate
+from .tool import BuiltinToolConfig, HttpToolConfig, Tool, ToolCreate, ToolKind
 from .widget import Widget, WidgetCreate
 
 __all__ = [
     "Automation",
     "AutomationCreate",
     "AutomationStep",
+    "BuiltinToolConfig",
     "Connection",
     "ConnectionCreate",
     "ConnectionStatus",
@@ -45,6 +46,7 @@ __all__ = [
     "StateEntry",
     "Tool",
     "ToolCreate",
+    "ToolKind",
     "Widget",
     "WidgetCreate",
 ]

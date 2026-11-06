@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from app.db.database import Database
+from app.runtime.scheduler import Runner
 
 
 def get_db(request: Request) -> Database:
@@ -10,3 +11,10 @@ def get_db(request: Request) -> Database:
 
 
 DB = Annotated[Database, Depends(get_db)]
+
+
+def get_runner(request: Request) -> Runner:
+    return request.app.state.runner
+
+
+AutomationRunner = Annotated[Runner, Depends(get_runner)]

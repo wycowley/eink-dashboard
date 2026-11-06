@@ -7,15 +7,16 @@ from app.main import create_app
 
 @pytest.fixture
 def client(tmp_path):
-    with TestClient(create_app(Settings(data_dir=tmp_path))) as c:
+    # Scheduler off: tests trigger runs explicitly so results are deterministic.
+    with TestClient(create_app(Settings(data_dir=tmp_path, scheduler_enabled=False))) as c:
         yield c
 
 
 def test_namespaces_and_tools(client):
-    ns = client.post("/api/namespaces", json={"name": "weather", "description": "Forecasts"})
+    ns = client.post("/api/namespaces", json={"name": "forecasts", "description": "Forecasts"})
     assert ns.status_code == 201
     ns_id = ns.json()["id"]
-    assert client.post("/api/namespaces", json={"name": "weather", "description": "x"}).status_code == 409
+    assert client.post("/api/namespaces", json={"name": "forecasts", "description": "x"}).status_code == 409
 
     tool = {
         "name": "forecast",
@@ -30,7 +31,8 @@ def test_namespaces_and_tools(client):
 
     assert client.post("/api/tools", json=tool | {"name": "x", "namespace_id": "nope"}).status_code == 422
     assert client.get("/api/tools", params={"namespace_id": ns_id}).json()[0]["id"] == tool_id
-    assert client.post(f"/api/tools/{tool_id}/test", json={}).status_code == 501
+    # http tools can't run yet: a clear 422, not a crash.
+    assert client.post(f"/api/tools/{tool_id}/test", json={}).status_code == 422
 
     # Can't delete a namespace that still has tools.
     resp = client.delete(f"/api/namespaces/{ns_id}")
@@ -40,6 +42,27 @@ def test_namespaces_and_tools(client):
     assert client.delete(f"/api/tools/{tool_id}").status_code == 204
     assert client.delete(f"/api/namespaces/{ns_id}").status_code == 204
     assert client.get(f"/api/namespaces/{ns_id}").status_code == 404
+
+
+def test_builtin_weather_tool_is_seeded_and_readonly(client):
+    listed = client.get("/api/tools").json()
+    weather = next(t for t in listed if t["name"] == "weather")
+    assert weather["kind"] == "builtin"
+    assert weather["secrets"] == ["api_key"]
+    assert weather["connection_id"] is None
+
+    body = {
+        "name": "weather",
+        "description": "x",
+        "kind": "http",
+        "namespace_id": weather["namespace_id"],
+        "config": {"url": "https://example.com"},
+    }
+    assert client.put(f"/api/tools/{weather['id']}", json=body).status_code == 409
+    assert client.delete(f"/api/tools/{weather['id']}").status_code == 409
+
+    # A client can't create a tool with kind="builtin" either.
+    assert (client.post("/api/tools", json=body | {"kind": "builtin"}).status_code == 422)
 
 
 def test_automations(client):
@@ -54,7 +77,11 @@ def test_automations(client):
     updated = client.put(f"/api/automations/{a['id']}", json=body | {"enabled": False}).json()
     assert updated["enabled"] is False
     assert client.get("/api/automations", params={"enabled_only": True}).json() == []
-    assert client.post(f"/api/automations/{a['id']}/run").status_code == 501
+    # "forecast" doesn't exist: the run is recorded as an error, not a 500.
+    ran = client.post(f"/api/automations/{a['id']}/run")
+    assert ran.status_code == 200
+    assert ran.json()["last_run_status"] == "error"
+    assert "no tool named 'forecast'" in ran.json()["last_error"]
     assert client.delete(f"/api/automations/{a['id']}").status_code == 204
     assert client.get(f"/api/automations/{a['id']}").status_code == 404
 

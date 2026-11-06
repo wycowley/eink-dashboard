@@ -1,0 +1,58 @@
+<div class="tab-toolbar">
+  <span class="muted small">The scheduler checks every few seconds; "Next" is when an interval automation becomes due.</span>
+  <span class="spacer"></span>
+  <button class="btn small" (click)="create()">New automation…</button>
+</div>
+
+@if (rows().length) {
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Schedule</th><th>Steps</th><th>Last run</th><th>Next</th><th>Error</th><th></th></tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.automation.id) {
+          @let a = row.automation;
+          <tr class="row" [class.expanded]="open() === a.id" (click)="toggle(a.id)">
+            <td>
+              {{ a.name }}
+              @if (!a.enabled) { <app-badge>disabled</app-badge> }
+              @if (a.status === 'blocked') { <app-badge tone="warn">blocked</app-badge> }
+            </td>
+            <td class="nowrap">{{ row.schedule }}</td>
+            <td class="mono">
+              @for (s of a.steps; track $index) {
+                <div>{{ s.tool }} → @if (s.output_key) { {{ s.output_key }} } @else { <span class="muted">(none)</span> }</div>
+              }
+            </td>
+            <td class="nowrap">
+              @if (a.last_run_status; as status) {
+                <app-badge [tone]="row.lastRunTone">{{ status }}</app-badge>
+                <span [title]="a.last_run_at">{{ row.lastRunAgo }}</span>
+              } @else {
+                <span class="muted">never</span>
+              }
+            </td>
+            <td class="nowrap muted">{{ row.next }}</td>
+            <td>
+              @if (a.last_error) { <div class="error-text">{{ a.last_error }}</div> }
+            </td>
+            <td class="actions">
+              <button class="btn small primary" [disabled]="store.running().has(a.id)"
+                (click)="$event.stopPropagation(); store.runAutomation(a.id)">
+                {{ store.running().has(a.id) ? 'Running…' : 'Run now' }}
+              </button>
+              <button class="btn small" (click)="$event.stopPropagation(); edit(a)">Edit</button>
+              <button class="btn small" (click)="$event.stopPropagation(); remove(a)">Delete</button>
+            </td>
+          </tr>
+          @if (open() === a.id) {
+            <tr class="expanded"><td colspan="7"><app-json-view [value]="a" /></td></tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+} @else {
+  <div class="empty">No automations yet.</div>
+}

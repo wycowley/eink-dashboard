@@ -5,7 +5,7 @@ A self-hosted e-ink dashboard platform for **non-technical users**. A Raspberry 
 ## Planned stack
 
 - **Backend:** Python + FastAPI. Serves the API _and_ the built web app to the LAN.
-- **Frontend:** React app, served by the FastAPI server.
+- **Frontend:** Angular app (standalone components, signals, no SSR) in `frontend/`, built to static files that the FastAPI server serves. Layout and layering rules: [frontend/README.md](frontend/README.md).
 - **Storage:** SQLite on the Pi (user data, screens, tools, automations, secrets, dashboard state).
 - **Process manager:** runs automations on schedules and drives e-ink refreshes. Runs as an async background task **inside the FastAPI process** (started from the app lifespan), not as a separate service. Blocking work (sync HTTP clients, rendering, SPI writes to the panel) must be awaited asynchronously or offloaded to a thread so it doesn't stall API requests. An exception in one automation must not kill the scheduler loop.
 - **Hardware target:** Raspberry Pi with limited RAM (2GB). Keep dependencies and memory footprint modest.

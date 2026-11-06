@@ -1,4 +1,4 @@
-"""Stored tool definitions (http, mcp, code). Builtins live in code, not here."""
+"""Tool definitions of every kind. Builtin rows are seeded by migrations; their code is in tools/builtin/."""
 
 from app.models import Tool, ToolCreate
 
@@ -85,3 +85,13 @@ async def update(db: Database, tool_id: str, data: ToolCreate) -> Tool | None:
 
 async def delete(db: Database, tool_id: str) -> bool:
     return await db.execute("DELETE FROM tools WHERE id = ?", (tool_id,)) > 0
+
+
+async def set_connection(db: Database, tool_id: str, connection_id: str | None) -> Tool | None:
+    """Link a tool to the connection whose secrets it runs with. Allowed for every
+    kind, including builtin: it's the user's choice of account, not the tool's definition."""
+    count = await db.execute(
+        "UPDATE tools SET connection_id = ?, updated_at = ? WHERE id = ?",
+        (connection_id, now(), tool_id),
+    )
+    return await get(db, tool_id) if count else None

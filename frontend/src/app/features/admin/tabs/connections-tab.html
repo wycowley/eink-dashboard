@@ -1,0 +1,39 @@
+<div class="tab-toolbar">
+  <span class="muted small">Secret values are write-only: only their names are shown.</span>
+  <span class="spacer"></span>
+  <button class="btn small" (click)="create()">New connection…</button>
+</div>
+
+@if (rows().length) {
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Provider</th><th>Type</th><th>Status</th><th>Secrets</th><th>Last OK</th><th>Id</th><th></th></tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.connection.id) {
+          @let c = row.connection;
+          <tr class="row" [class.expanded]="open() === c.id" (click)="toggle(c.id)">
+            <td>{{ c.display_name }}</td>
+            <td class="mono">{{ c.provider }}</td>
+            <td><app-badge>{{ c.type }}</app-badge></td>
+            <td><app-badge [tone]="row.statusTone">{{ c.status }}</app-badge></td>
+            <td class="mono">
+              @if (c.secret_names.length) { {{ c.secret_names.join(', ') }} } @else { <app-badge tone="warn">none</app-badge> }
+            </td>
+            <td class="nowrap muted"><span [title]="c.last_ok_at ?? ''">{{ row.lastOkAgo }}</span></td>
+            <td class="mono muted">{{ c.id }}</td>
+            <td class="actions">
+              <button class="btn small" (click)="$event.stopPropagation(); setSecret(c)">Set secret…</button>
+            </td>
+          </tr>
+          @if (open() === c.id) {
+            <tr class="expanded"><td colspan="8"><app-json-view [value]="c" /></td></tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+} @else {
+  <div class="empty">No connections.</div>
+}

@@ -1,0 +1,46 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { Clock } from '../../shared/clock';
+import { ago } from '../../shared/relative-time';
+import { AdminStore } from './admin-store';
+import { RequestConsole } from './console/request-console';
+import { AutomationsTab } from './tabs/automations-tab';
+import { ConnectionsTab } from './tabs/connections-tab';
+import { NamespacesTab } from './tabs/namespaces-tab';
+import { StateTab } from './tabs/state-tab';
+import { ToolsTab } from './tabs/tools-tab';
+
+type TabId = 'state' | 'automations' | 'tools' | 'connections' | 'namespaces';
+
+/** Developer debug page: live tables of backend data plus a raw request console. */
+@Component({
+  selector: 'app-admin',
+  imports: [
+    RequestConsole,
+    StateTab,
+    AutomationsTab,
+    ToolsTab,
+    ConnectionsTab,
+    NamespacesTab,
+  ],
+  providers: [AdminStore],
+  templateUrl: './admin.html',
+  styleUrl: './admin.css',
+})
+export class Admin {
+  protected readonly store = inject(AdminStore);
+  private readonly clock = inject(Clock);
+
+  protected readonly loadedAgo = computed(() => {
+    const loaded = this.store.lastLoaded();
+    return loaded ? ago(loaded, this.clock.now()) : null;
+  });
+
+  protected readonly tab = signal<TabId>('state');
+  protected readonly tabs = computed(() => [
+    { id: 'state' as const, label: 'State', count: this.store.state().length },
+    { id: 'automations' as const, label: 'Automations', count: this.store.automations().length },
+    { id: 'tools' as const, label: 'Tools', count: this.store.tools().length },
+    { id: 'connections' as const, label: 'Connections', count: this.store.connections().length },
+    { id: 'namespaces' as const, label: 'Namespaces', count: this.store.namespaces().length },
+  ]);
+}

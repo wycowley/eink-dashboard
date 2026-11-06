@@ -1,10 +1,14 @@
 """Tool definitions.
 
-Builtin tools live in code and are never stored. Every other kind is a row in
-the `tools` table: the shared fields are columns, and the kind-specific part
-lives in `config`, validated by the model registered for that kind in
-`TOOL_CONFIG_MODELS`. Adding a new kind means adding a config model here and an
-executor in `tools/`.
+Every kind, including `builtin`, is a row in the `tools` table: the shared
+fields are columns, and the kind-specific part lives in `config`, validated by
+the model registered for that kind in `TOOL_CONFIG_MODELS`. Builtin rows carry
+no config of their own (the implementation is Python code in `tools/builtin/`,
+dispatched by name through the registry in `tools/base.py`) and are seeded and
+updated only by migrations, never through the API: `ToolCreate.kind` excludes
+`builtin` so a client can never create or smuggle a tool into that kind, and
+`api/tools.py` rejects update/delete on existing builtin rows. Adding a new
+kind means adding a config model here and an executor in `tools/`.
 """
 
 from typing import Any, Literal
@@ -42,7 +46,12 @@ class CodeToolConfig(Model):
     source: str
 
 
+class BuiltinToolConfig(Model):
+    """Builtins take no config: the implementation is the code itself."""
+
+
 TOOL_CONFIG_MODELS: dict[str, type[Model]] = {
+    "builtin": BuiltinToolConfig,
     "http": HttpToolConfig,
     "mcp": McpToolConfig,
     "code": CodeToolConfig,
@@ -69,4 +78,6 @@ class ToolCreate(Model):
 
 
 class Tool(ToolCreate, Stored):
-    pass
+    # Widened from StoredToolKind: existing rows can be builtin, even though
+    # ToolCreate (the request body for create/update) can't set that kind.
+    kind: ToolKind
