@@ -10,7 +10,17 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import (
+    automations,
+    connections,
+    errors,
+    health,
+    namespaces,
+    screens,
+    state,
+    tools,
+    widgets,
+)
 from app.config import Settings, get_settings
 from app.db.database import Database
 
@@ -29,9 +39,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.db.close()
 
     app = FastAPI(title="E-ink Dashboard", lifespan=lifespan)
-    app.include_router(health.router, prefix="/api")
-    # TODO: include resource routers (tools, automations, screens, state, connections),
-    # then /render, then mount the built React app last.
+    errors.register(app)
+    for module in (
+        health,
+        namespaces,
+        tools,
+        automations,
+        widgets,
+        screens,
+        state,
+        connections,
+    ):
+        app.include_router(module.router, prefix="/api")
+    # TODO: agents and display routers under /api, then /render, then mount the
+    # built React app last.
     return app
 
 
