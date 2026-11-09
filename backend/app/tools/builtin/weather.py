@@ -1,8 +1,4 @@
-"""Current weather conditions, via OpenWeatherMap's free "current weather" API.
-
-Needs one secret, `weather_api_key`: an OpenWeatherMap API key
-(https://openweathermap.org/api), stored on the connection the tool is linked to.
-"""
+"""Current weather from OpenWeatherMap. Needs secret `weather_api_key`."""
 
 from typing import Literal
 

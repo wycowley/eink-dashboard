@@ -1,6 +1,7 @@
 """Dashboard state: a JSON value per key. Keys are dotted by convention
 (e.g. "weather.today", "system.connections")."""
 
+import json
 from typing import Any
 
 from app.models import StateEntry
@@ -18,14 +19,31 @@ def _row_to_entry(row) -> StateEntry:
     )
 
 
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+async def write(db: Database, key: str, value: Any, *, source: str | None = None) -> bool:
+    """Write and clear the stale flag. Returns whether the value changed;
+    `updated_at` only moves when it did."""
+    async with db.transaction() as conn:
+        row = await db.fetchone("SELECT value FROM state WHERE key = ?", (key,))
+        if row is not None and _canonical(from_json(row["value"])) == _canonical(value):
+            await conn.execute(
+                "UPDATE state SET stale = 0, source = ? WHERE key = ?", (source, key)
+            )
+            return False
+        await conn.execute(
+            "INSERT INTO state (key, value, source, stale, updated_at) VALUES (?, ?, ?, 0, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, source = excluded.source, "
+            "stale = 0, updated_at = excluded.updated_at",
+            (key, to_json(value), source, now()),
+        )
+        return True
+
+
 async def set(db: Database, key: str, value: Any, *, source: str | None = None) -> StateEntry:
-    """Write a value. Writing always clears the stale flag."""
-    await db.execute(
-        "INSERT INTO state (key, value, source, stale, updated_at) VALUES (?, ?, ?, 0, ?) "
-        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, source = excluded.source, "
-        "stale = 0, updated_at = excluded.updated_at",
-        (key, to_json(value), source, now()),
-    )
+    await write(db, key, value, source=source)
     return await get(db, key)
 
 

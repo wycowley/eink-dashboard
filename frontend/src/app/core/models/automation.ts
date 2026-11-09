@@ -1,22 +1,23 @@
 /** Mirrors backend/app/models/automation.py. */
-export type Schedule = { kind: 'interval'; every_seconds: number } | { kind: 'manual' };
+export type Schedule =
+  | { kind: 'interval'; every_seconds: number }
+  | { kind: 'manual' }
+  | { kind: 'on_change'; keys: string[] };
 
-export interface AutomationStep {
-  tool: string;
-  inputs: Record<string, unknown>;
-  /** Dashboard state key the step's output is written to. */
-  output_key: string | null;
+export interface StateRef {
+  $state: string;
 }
 
 export type AutomationStatus = 'active' | 'blocked';
 export type RunStatus = 'ok' | 'error' | 'timeout';
 
-/** The user-editable fields: the body for create and update. */
 export interface AutomationCreate {
   name: string;
   description?: string;
   schedule: Schedule;
-  steps: AutomationStep[];
+  tool: string;
+  inputs?: Record<string, unknown>;
+  output_key: string;
   enabled?: boolean;
 }
 

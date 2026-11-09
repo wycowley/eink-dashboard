@@ -1,8 +1,4 @@
-"""Maps data-layer exceptions to HTTP responses, so routers stay thin.
-
-Registered once in `main.py`. Routers raise or let these propagate instead of
-wrapping every call in try/except.
-"""
+"""Maps data-layer exceptions to HTTP responses. Registered in `main.py`."""
 
 import sqlite3
 from typing import TypeVar
@@ -15,10 +11,10 @@ from app.db.namespaces import NamespaceInUse
 from app.db.placements import UnknownWidget
 from app.db.widgets import WidgetInUse
 
-# Literal: Starlette renamed the 422 constant across versions.
+# Starlette renamed the 422 constant across versions.
 UNPROCESSABLE = 422
 
-T = TypeVar("T")  # requires-python is 3.11, so no PEP 695 generics
+T = TypeVar("T")  # no PEP 695 generics on 3.11
 
 
 def not_found(what: str, id_: str) -> HTTPException:
@@ -26,7 +22,7 @@ def not_found(what: str, id_: str) -> HTTPException:
 
 
 def found(value: T | None, what: str, id_: str) -> T:
-    """Return `value`, or raise 404 if the data layer returned None/False."""
+    """Raise 404 if `value` is None/False."""
     if value is None or value is False:
         raise not_found(what, id_)
     return value
@@ -57,8 +53,7 @@ def register(app: FastAPI) -> None:
 
     @app.exception_handler(ValidationError)
     async def _validation(_: Request, exc: ValidationError) -> JSONResponse:
-        # Raised by the data layer when it re-validates a merged partial update
-        # (e.g. a placement resize that pushes the box off the panel).
+        # e.g. a placement resize that pushes the box off the panel.
         return _error(
             UNPROCESSABLE,
             exc.errors(include_url=False, include_context=False),
@@ -66,6 +61,5 @@ def register(app: FastAPI) -> None:
 
     @app.exception_handler(sqlite3.IntegrityError)
     async def _integrity(_: Request, exc: sqlite3.IntegrityError) -> JSONResponse:
-        # Fallback for unique-name collisions and dangling references that the
-        # routers don't pre-check.
+        # Unique-name collisions and dangling references.
         return _error(status.HTTP_409_CONFLICT, f"conflicts with existing data: {exc}")

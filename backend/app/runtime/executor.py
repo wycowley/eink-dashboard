@@ -1,19 +1,15 @@
-"""Runs automations: each step is a tool call, and the outputs go to dashboard state.
-
-`call_tool` is the one path from a tool name to its output. Automations, the
-"test this tool" endpoint and (later) agents all go through it, so secrets are
-loaded and scrubbed the same way everywhere.
-"""
+"""Runs automations: resolve `$state` inputs, call the tool, write the output to state."""
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from app.db import automations, secrets, state, tools
 from app.db.database import Database
 from app.models import Automation, Tool
-from app.models.automation import RunStatus
-from app.tools import base  # importing app.tools also registers every builtin
+from app.models.automation import RunStatus, state_ref
+from app.tools import base  # importing registers the builtins
 
 log = logging.getLogger(__name__)
 
@@ -21,14 +17,10 @@ DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 class ToolError(Exception):
-    """A tool couldn't be run (missing, unsupported kind, missing secrets) or failed.
-
-    The message is safe to show to the user: secret values are scrubbed out.
-    """
+    """A tool couldn't run or failed. The message has secrets scrubbed out."""
 
 
 def source_for(automation_id: str) -> str:
-    """The `source` an automation's state entries are written with."""
     return f"automation:{automation_id}"
 
 
@@ -44,12 +36,10 @@ async def _load_secrets(db: Database, tool: Tool) -> dict[str, str]:
     missing = [name for name in tool.secrets if name not in stored]
     if missing:
         raise ToolError(f"connection for tool {tool.name!r} is missing secrets {missing}")
-    # Pass only what the tool declared, not everything on the connection.
     return {name: stored[name] for name in tool.secrets}
 
 
 def _scrub(message: str, values: dict[str, str]) -> str:
-    """Remove secret values from an error message (e.g. an API key in a request URL)."""
     for value in values.values():
         if value:
             message = message.replace(value, "***")
@@ -57,7 +47,7 @@ def _scrub(message: str, values: dict[str, str]) -> str:
 
 
 async def call_tool(db: Database, tool_name: str, inputs: dict[str, Any]) -> dict[str, Any]:
-    """Run one tool by name with its connection's secrets. Raises ToolError on any failure."""
+    """Raises ToolError on any failure."""
     tool = await tools.get_by_name(db, tool_name)
     if tool is None:
         raise ToolError(f"no tool named {tool_name!r}")
@@ -75,43 +65,55 @@ async def call_tool(db: Database, tool_name: str, inputs: dict[str, Any]) -> dic
         raise ToolError(_scrub(f"{type(exc).__name__}: {exc}", secret_values)) from None
 
 
-async def _run_steps(db: Database, automation: Automation) -> None:
-    outputs: dict[str, Any] = {}
-    for i, step in enumerate(automation.steps):
-        try:
-            result = await call_tool(db, step.tool, step.inputs)
-        except ToolError as exc:
-            raise ToolError(f"step {i + 1} ({step.tool}): {exc}") from None
-        if step.output_key:
-            outputs[step.output_key] = result
-    # Write only after every step succeeded, so a failed run never leaves a
-    # mix of fresh and old values.
-    source = source_for(automation.id)
-    for key, value in outputs.items():
-        await state.set(db, key, value, source=source)
+async def resolve_inputs(db: Database, inputs: Any) -> Any:
+    """Replace every `{"$state": key}`, at any depth, with that state value."""
+    if (key := state_ref(inputs)) is not None:
+        entry = await state.get(db, key)
+        if entry is None:
+            raise ToolError(f"input state key {key!r} isn't set yet")
+        return entry.value
+    if isinstance(inputs, dict):
+        return {k: await resolve_inputs(db, v) for k, v in inputs.items()}
+    if isinstance(inputs, list):
+        return [await resolve_inputs(db, v) for v in inputs]
+    return inputs
+
+
+@dataclass(frozen=True)
+class RunResult:
+    status: RunStatus
+    changed: bool = False  # output differed from the stored value
+
+
+async def _run(db: Database, automation: Automation) -> bool:
+    inputs = await resolve_inputs(db, automation.inputs)
+    output = await call_tool(db, automation.tool, inputs)
+    return await state.write(
+        db, automation.output_key, output, source=source_for(automation.id)
+    )
 
 
 async def run_automation(
     db: Database, automation: Automation, *, timeout: float = DEFAULT_TIMEOUT_SECONDS
-) -> RunStatus:
-    """Run every step, write outputs to state and record the result. Never raises
-    for a failing automation, so one bad automation can't break the caller's loop."""
+) -> RunResult:
+    """Never raises for a failing automation."""
     error: str | None = None
     status: RunStatus = "ok"
+    changed = False
     try:
-        await asyncio.wait_for(_run_steps(db, automation), timeout)
+        changed = await asyncio.wait_for(_run(db, automation), timeout)
     except TimeoutError:
         status, error = "timeout", f"timed out after {timeout:g}s"
     except ToolError as exc:
         status, error = "error", str(exc)
-    except Exception as exc:  # a bug in our own code; still don't kill the loop
+    except Exception as exc:
         log.exception("automation %s crashed", automation.id)
         status, error = "error", f"internal error: {type(exc).__name__}"
 
     if status != "ok":
-        # Keep last-good values on screen, flagged so screens can show them as stale.
         await state.mark_stale(db, source=source_for(automation.id))
     await automations.record_run(db, automation.id, status, error=error)
-    log.info("automation %r (%s): %s%s", automation.name, automation.id, status,
+    log.info("automation %r (%s): %s%s", automation.name, automation.id,
+             status if status != "ok" else ("ok, changed" if changed else "ok, unchanged"),
              f" - {error}" if error else "")
-    return status
+    return RunResult(status, changed)

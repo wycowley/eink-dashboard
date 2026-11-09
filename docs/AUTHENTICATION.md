@@ -12,7 +12,7 @@ How the Pi gets and stores credentials for third-party services: API keys, OAuth
 | OAuth           | click "Sign in", approve, done                          | Google (Calendar, Gmail, Tasks), Microsoft, Spotify, Fitbit, Strava, GitHub |
 | MCP             | "connect my Notion" → sign in if the server requires it | remote MCP servers (Notion, GitHub, Linear, …)                              |
 
-Prefer the simplest type that works. API keys and iCal URLs get integrations onto the display before OAuth exists.
+Prefer the simplest type that works.
 
 ## Secrets
 
@@ -21,8 +21,6 @@ Prefer the simplest type that works. API keys and iCal URLs get integrations ont
 - The caller refreshes expired OAuth access tokens before passing them in.
 
 ## Connections and health
-
-Credentials expire or get revoked: refresh tokens die (Google Testing mode, roughly every 7 days), users revoke access, API keys get rotated, MCP servers change. Users must find out quickly and fix it with one click, without anything else breaking.
 
 ### Connection is a first-class entity
 
@@ -51,7 +49,7 @@ Every set of credentials belongs to a **connection**: one Google account, one No
 - **Connections page in the web app:** every connection with a status badge, last success time, which automations and screens depend on it, and Reconnect / Remove buttons.
 - **Global indicator:** a banner or nav badge on every page when any connection is `needs_reauth` or `expiring`.
 - **In context:** tools, automations and screen previews show a warning when a connection they depend on is unhealthy.
-- **On the e-ink display itself:** connection health is written to dashboard state under a system key (e.g. `system.connections`). The user may rarely open the web app, so screens can show a small "Reconnect Google in the app" notice. This uses the same conditional-notification mechanism as any other state.
+- **On the e-ink display:** connection health is written to state (`system.connections`), so screens can show a "Reconnect Google" notice.
 - **Agents can see connection status.** If a user asks for a Gmail automation while Google needs re-auth, the agent points them to Reconnect first.
 
 ### API
@@ -63,7 +61,7 @@ Every set of credentials belongs to a **connection**: one Google account, one No
 
 ## OAuth relay
 
-OAuth providers redirect to a fixed, registered URL, but the Pi is only reachable on the home network. A static relay page hosted on GitHub Pages is the registered `redirect_uri` for every provider. Its only job is to send the browser back to the Pi.
+A static GitHub Pages relay is the registered `redirect_uri` for every provider. It only sends the browser back to the Pi.
 
 ```
 LAN web app ──▶ provider consent page
@@ -73,40 +71,32 @@ LAN web app ──▶ provider consent page
             ──▶ Pi backend: verify nonce, exchange code (+ PKCE verifier) for tokens, store as secrets
 ```
 
-This works because every hop is a browser redirect, and the user's browser can reach the Pi.
-
 Rules:
 
 - **The relay never exchanges codes or sees tokens.** It only forwards the browser.
 - **No open redirect.** The relay only forwards to private-network targets: `*.local`, `10.*`, `172.16–31.*`, `192.168.*`.
 - **Use `location.replace`** so the code doesn't stay in browser history.
 - **Verify the `state` nonce** on the Pi to block forged callbacks.
-- **Test it in current Chrome early.** Chrome is tightening how public sites can reach local-network addresses. Full-page navigations should be unaffected, but confirm it.
-
-The relay is a separate static site and is deployed independently of the Pi.
+- **Test it in current Chrome early** (local-network access restrictions).
 
 ## PKCE
 
-PKCE (Proof Key for Code Exchange) is used on every OAuth sign-in. It's automatic and needs nothing from the user:
+Used on every OAuth sign-in:
 
 1. When a sign-in starts, the Pi generates a random `code_verifier` and keeps it.
 2. The Pi sends only its hash (`code_challenge`) in the sign-in link.
 3. When it exchanges the code, the Pi sends the original verifier, and the provider checks it against the hash.
 
-A code intercepted in transit (through the relay, browser history or logs) is useless without the verifier.
-
 ## OAuth apps
 
 The project owns one OAuth app per provider (Google, Microsoft, Spotify, …). Each one registers the relay URL. Users never create their own OAuth credentials.
 
-- The client ID is public. The client secret, where a provider requires one, ships with the code on every Pi, so it isn't truly secret (although its not committed to the repository). PKCE is what actually protects the flow.
-- For providers without PKCE support (Strava, possibly others), the shared secret is the only protection. The risk is that someone could pretend to be the app. They still couldn't get anyone's tokens.
+- The client secret, where required, ships with every Pi (not committed to the repo), so PKCE is the real protection.
+- Providers without PKCE (Strava, possibly others) rely on the shared secret alone.
 - **Google:** Gmail scopes are "restricted." Until Google verifies the app, it stays in Testing mode. In Testing mode:
     - test users must be added by hand (max 100)
     - users see an "unverified app" warning
     - refresh tokens likely expire after ~7 days, so check Google's current rules
-
-    This is acceptable for the project and a known limitation for real use.
 
 PKCE support per provider is from memory. Verify it in each provider's docs before building that integration.
 
@@ -114,7 +104,7 @@ PKCE support per provider is from memory. Verify it in each provider's docs befo
 
 Only remote (Streamable HTTP) servers are supported. No local stdio servers run on the Pi.
 
-**Model:** a remote MCP server is used like a web API, not a live connection.
+A remote MCP server is used like a web API, not a live connection.
 
 - **Connecting:** `initialize` → `list_tools`. Store the tool list in SQLite, so agents and tool search never need a live connection.
 - **Calling a tool:** initialize again if needed, then `call_tool`. If an old session has expired, re-initialize.
@@ -134,7 +124,7 @@ Only remote (Streamable HTTP) servers are supported. No local stdio servers run 
 
 5. The user approves → relay → Pi. The Pi stores tokens and its client registration as secrets, saves the tool list, and shows the user the new tools.
 
-With automatic registration, the project doesn't need its own OAuth app per MCP server. Caveats:
+Caveats:
 
 - Not every server supports automatic registration. Fall back to a pasted API key, or a hand-configured entry in the curated list.
 - Some servers may only accept `localhost` redirect URLs. Test the relay against Notion and one or two others early.

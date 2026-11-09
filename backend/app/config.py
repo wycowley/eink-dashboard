@@ -17,8 +17,6 @@ class Settings(BaseSettings):
 
     min_refresh_seconds: int = 60
 
-    # Automation scheduler. Interval schedules are at least 60s, so a few
-    # seconds of tick granularity is plenty.
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0
     automation_timeout_seconds: float = 60.0

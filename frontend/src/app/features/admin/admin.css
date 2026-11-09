@@ -1,4 +1,3 @@
-/* Page layout only; tables, buttons, badges etc. are global (src/styles.css). */
 .admin {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,5 @@
 import { Component, computed, input } from '@angular/core';
 
-/** Pretty-printed JSON (or plain text, shown as-is). */
 @Component({
   selector: 'app-json-view',
   template: `<pre class="json">{{ text() }}</pre>`,

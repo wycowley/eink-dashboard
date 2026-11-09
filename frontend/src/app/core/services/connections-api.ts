@@ -22,7 +22,6 @@ export class ConnectionsApi {
     return this.api.delete(`/connections/${id}`);
   }
 
-  /** Secrets are write-only: the response lists names, never values. */
   setSecret(id: string, name: string, value: string) {
     return this.api.put<Connection>(`/connections/${id}/secrets/${encodeURIComponent(name)}`, {
       value,

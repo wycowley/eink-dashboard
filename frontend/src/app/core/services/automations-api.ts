@@ -26,7 +26,7 @@ export class AutomationsApi {
     return this.api.delete(`/automations/${id}`);
   }
 
-  /** Run now, ignoring schedule. A failed run still succeeds here: check `last_run_status`. */
+  /** A failed run still succeeds here: check `last_run_status`. */
   run(id: string) {
     return this.api.post<Automation>(`/automations/${id}/run`);
   }

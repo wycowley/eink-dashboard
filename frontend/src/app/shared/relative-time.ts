@@ -1,7 +1,4 @@
-/**
- * "12s ago", "3m 5s ago", "never". A plain function: call it inside a computed()
- * that also reads Clock.now(), so the text updates every second.
- */
+/** "12s ago", "3m 5s ago", "never". Call inside a computed() that reads Clock.now(). */
 export function ago(iso: string | null | undefined, now: number): string {
   if (!iso) return 'never';
   const s = Math.round((now - new Date(iso).getTime()) / 1000);

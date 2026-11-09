@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 
-/** The current time as a signal, ticking every second, so relative times stay fresh. */
+/** The current time, ticking every second. */
 @Injectable({ providedIn: 'root' })
 export class Clock {
   private readonly _now = signal(Date.now());

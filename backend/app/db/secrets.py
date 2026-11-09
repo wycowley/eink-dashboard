@@ -1,12 +1,4 @@
-"""The only module that reads secret values.
-
-Callers (the automation executor, the "test this tool" endpoint, auth/) load a
-connection's secrets here and pass them into a tool's `run()`. Never return
-these values from the API, write them to state, or put them in LLM prompts.
-
-Values are stored as plaintext for now: the DB lives on the user's own Pi.
-Encrypting at rest can be added here without changing callers.
-"""
+"""The only module that reads secret values. Stored as plaintext for now."""
 
 from .database import Database, now
 
@@ -21,7 +13,6 @@ async def set(db: Database, connection_id: str, name: str, value: str) -> None:
 
 
 async def set_many(db: Database, connection_id: str, values: dict[str, str]) -> None:
-    """Replace a connection's secrets in one transaction (used on reconnect)."""
     ts = now()
     async with db.transaction() as conn:
         await conn.execute("DELETE FROM secrets WHERE connection_id = ?", (connection_id,))

@@ -18,7 +18,6 @@ export class StateTab {
 
   protected readonly filter = signal('');
   protected readonly open = signal<string | null>(null);
-  /** Display rows: filtered entries plus their formatted fields. Re-derives every clock tick. */
   protected readonly rows = computed(() => {
     const now = this.clock.now();
     return this.store

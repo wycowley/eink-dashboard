@@ -1,11 +1,13 @@
-"""Automations: a trigger plus a list of tool calls whose results go to dashboard state."""
+"""Automations: a trigger plus one tool call whose result goes to dashboard state."""
 
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .common import Model, Stored
+
+STATE_REF = "$state"
 
 
 class IntervalSchedule(Model):
@@ -14,21 +16,28 @@ class IntervalSchedule(Model):
 
 
 class ManualSchedule(Model):
-    """Only runs when the user (or a test) triggers it."""
-
     kind: Literal["manual"] = "manual"
 
 
-# Add new trigger types (cron, time-of-day, ...) to this union.
-Schedule = Annotated[IntervalSchedule | ManualSchedule, Field(discriminator="kind")]
+class OnChangeSchedule(Model):
+    """Runs when one of `keys` gets a different value."""
+
+    kind: Literal["on_change"] = "on_change"
+    keys: list[str] = Field(min_length=1)
 
 
-class AutomationStep(Model):
-    tool: str
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    # Dashboard state key to write this step's output to. None keeps it only
-    # as input for later steps.
-    output_key: str | None = None
+Schedule = Annotated[
+    IntervalSchedule | ManualSchedule | OnChangeSchedule, Field(discriminator="kind")
+]
+
+
+def state_ref(value: Any) -> str | None:
+    """The key if `value` is `{"$state": key}`, else None."""
+    if isinstance(value, dict) and len(value) == 1 and STATE_REF in value:
+        key = value[STATE_REF]
+        return key if isinstance(key, str) else None
+    return None
+
 
 
 AutomationStatus = Literal["active", "blocked"]
@@ -39,8 +48,17 @@ class AutomationCreate(Model):
     name: str
     description: str = ""
     schedule: Schedule
-    steps: list[AutomationStep] = Field(min_length=1)
+    tool: str
+    # Values at any depth may be {"$state": key}.
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    output_key: str = Field(min_length=1)
     enabled: bool = True
+
+    @model_validator(mode="after")
+    def _no_self_trigger(self) -> "AutomationCreate":
+        if isinstance(self.schedule, OnChangeSchedule) and self.output_key in self.schedule.keys:
+            raise ValueError(f"an automation can't trigger on its own output {self.output_key!r}")
+        return self
 
 
 class Automation(AutomationCreate, Stored):

@@ -1,13 +1,15 @@
 import { Automation } from '../../../core/models';
 import { ago } from '../../../shared/relative-time';
-import { exampleInputs, nextRun, scheduleText } from './format';
+import { exampleInputs, nextRun, scheduleText, stateRefs } from './format';
 
 const base: Automation = {
   id: 'a',
   name: 'weather',
   description: '',
   schedule: { kind: 'interval', every_seconds: 60 },
-  steps: [],
+  tool: 'weather',
+  inputs: {},
+  output_key: 'weather.now',
   enabled: true,
   status: 'active',
   last_run_at: null,
@@ -22,6 +24,9 @@ describe('admin formatting', () => {
     expect(scheduleText(base)).toBe('every 1m');
     expect(scheduleText({ ...base, schedule: { kind: 'interval', every_seconds: 7200 } })).toBe('every 2h');
     expect(scheduleText({ ...base, schedule: { kind: 'manual' } })).toBe('manual');
+    expect(scheduleText({ ...base, schedule: { kind: 'on_change', keys: ['a', 'b'] } })).toBe(
+      'when a, b changes',
+    );
   });
 
   it('computes when an interval automation is next due', () => {
@@ -31,6 +36,13 @@ describe('admin formatting', () => {
     expect(nextRun(ran, last + 15_000)).toBe('in 45s');
     expect(nextRun(ran, last + 61_000)).toBe('due now');
     expect(nextRun({ ...ran, enabled: false }, last)).toBe('—');
+    expect(nextRun({ ...base, schedule: { kind: 'on_change', keys: ['a'] } }, last)).toBe('on change');
+  });
+
+  it('finds state references in inputs', () => {
+    expect(
+      stateRefs({ a: { $state: 'email.latest' }, b: [{ $state: 'x' }, 1], c: { $state: 'y', other: 1 } }),
+    ).toEqual(['email.latest', 'x']);
   });
 
   it('builds example tool inputs from a JSON schema', () => {

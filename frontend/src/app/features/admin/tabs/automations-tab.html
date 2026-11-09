@@ -1,5 +1,5 @@
 <div class="tab-toolbar">
-  <span class="muted small">The scheduler checks every few seconds; "Next" is when an interval automation becomes due.</span>
+  <span class="muted small">On-change automations run when a watched key gets a different value.</span>
   <span class="spacer"></span>
   <button class="btn small" (click)="create()">New automation…</button>
 </div>
@@ -8,7 +8,7 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Name</th><th>Schedule</th><th>Steps</th><th>Last run</th><th>Next</th><th>Error</th><th></th></tr>
+        <tr><th>Name</th><th>Schedule</th><th>Reads → tool → writes</th><th>Last run</th><th>Next</th><th>Error</th><th></th></tr>
       </thead>
       <tbody>
         @for (row of rows(); track row.automation.id) {
@@ -21,9 +21,8 @@
             </td>
             <td class="nowrap">{{ row.schedule }}</td>
             <td class="mono">
-              @for (s of a.steps; track $index) {
-                <div>{{ s.tool }} → @if (s.output_key) { {{ s.output_key }} } @else { <span class="muted">(none)</span> }</div>
-              }
+              @if (row.reads) { <span class="muted">{{ row.reads }} →</span> }
+              {{ a.tool }} → {{ a.output_key }}
             </td>
             <td class="nowrap">
               @if (a.last_run_status; as status) {

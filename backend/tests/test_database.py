@@ -1,5 +1,3 @@
-"""Connection-level behavior: read isolation, nesting, and startup cleanup."""
-
 import asyncio
 
 import pytest

@@ -6,7 +6,6 @@ from app.db.database import Database, _migrations, _split_sql
 from app.db.namespaces import NamespaceInUse
 from app.models import (
     AutomationCreate,
-    AutomationStep,
     ConnectionCreate,
     IntervalSchedule,
     NamespaceCreate,
@@ -128,12 +127,24 @@ async def test_namespace_migration_parks_existing_tools(tmp_path):
             "'{\"url\": \"https://x\"}', '2026-01-01T00:00:00+00:00', "
             "'2026-01-01T00:00:00+00:00')"
         )
+        await conn.execute("DROP TABLE automations")
+        await conn.execute(
+            next(s for s in _split_sql(schema_1) if s.startswith("CREATE TABLE automations"))
+        )
+        await conn.execute(
+            "INSERT INTO automations (id, name, schedule, steps, created_at, updated_at) VALUES "
+            "('a1', 'old', '{\"kind\":\"manual\"}', "
+            "'[{\"tool\":\"weather\",\"inputs\":{\"location\":\"Provo\"},\"output_key\":\"w\"}]', "
+            "'2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')"
+        )
         await conn.execute("PRAGMA user_version = 1")
     await db.migrate()
 
     tool = await tools.get(db, "t1")
     assert tool.namespace_id == "uncategorized"
     assert (await namespaces.get(db, "uncategorized")).name == "uncategorized"
+    auto = await automations.get(db, "a1")
+    assert (auto.tool, auto.inputs, auto.output_key) == ("weather", {"location": "Provo"}, "w")
     await db.close()
 
 
@@ -148,7 +159,9 @@ async def test_automation_crud_and_run_record(db):
         AutomationCreate(
             name="weather",
             schedule=IntervalSchedule(every_seconds=1800),
-            steps=[AutomationStep(tool="weather", inputs={"lat": 1}, output_key="weather.today")],
+            tool="weather",
+            inputs={"lat": 1},
+            output_key="weather.today",
         ),
     )
     assert auto.schedule.every_seconds == 1800
@@ -172,6 +185,22 @@ async def test_state_upsert_stale_and_prefix(db):
 
     assert [e.key for e in await state.list_all(db, prefix="weather.")] == ["weather.today"]
     assert await state.snapshot(db) == {"weather.today": {"high": 72}, "weatherXtoday": 1}
+
+
+async def test_state_write_reports_changes(db):
+    assert await state.write(db, "k", {"a": 1, "b": [1, 2]}, source="automation:a")
+    first = await state.get(db, "k")
+
+    assert not await state.write(db, "k", {"b": [1, 2], "a": 1}, source="automation:a")
+    assert (await state.get(db, "k")).updated_at == first.updated_at
+
+    await state.mark_stale(db, source="automation:a")
+    assert not await state.write(db, "k", {"a": 1, "b": [1, 2]}, source="automation:a")
+    assert not (await state.get(db, "k")).stale
+
+    assert await state.write(db, "n", 1)
+    assert await state.write(db, "n", True)
+    assert await state.write(db, "k", {"a": 2, "b": [1, 2]})
 
 
 async def test_connection_secrets_and_cascade(db):

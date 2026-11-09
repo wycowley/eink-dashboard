@@ -1,20 +1,9 @@
 """SQLite connections and migrations.
 
-Two `aiosqlite` connections per process, relying on WAL mode:
-
-- **Writer:** every write goes through `transaction()` (or `execute()`), which
-  holds a lock so concurrent coroutines (API requests, the scheduler) can't
-  interleave statements inside one transaction.
-- **Reader:** `fetchone()` / `fetchall()` use a separate read-only connection
-  and never wait for the lock. WAL gives each read the last *committed* data,
-  so no request can see another coroutine's half-finished transaction.
-
-Inside a transaction, `db.fetchone()` / `db.fetchall()` read through the writer
-instead, so code sees its own uncommitted writes.
-
-Migrations are numbered `.sql` files in `migrations/`, applied in order and
-tracked with `PRAGMA user_version`. To change the schema, add the next file
-(e.g. `0002_add_runs.sql`); never edit one that has shipped.
+One locked writer connection for transactions and one read-only reader (WAL),
+so reads see only committed data. Inside a transaction, reads go through the
+writer. Migrations are numbered files in `migrations/`, tracked with
+`PRAGMA user_version`; never edit one that has shipped.
 """
 
 import asyncio
@@ -42,13 +31,11 @@ class Database:
         self._writer = writer
         self._reader: aiosqlite.Connection | None = None
         self._write_lock = asyncio.Lock()
-        # The task currently inside transaction(), used to detect re-entry.
         self._tx_task: asyncio.Task | None = None
 
     @classmethod
     async def open(cls, path: str | Path) -> "Database":
-        """Open (creating if needed) the database file at `path` and apply
-        migrations. Must be a real file: two connections can't share `:memory:`."""
+        """Open (creating if needed) and migrate. Must be a real file, not `:memory:`."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -82,8 +69,7 @@ class Database:
         return self._tx_task is not None and self._tx_task is asyncio.current_task()
 
     def _read_conn(self) -> aiosqlite.Connection:
-        # Read your own uncommitted writes inside a transaction; otherwise use
-        # the reader (absent only while migrating during open()).
+        # The reader is None only while migrating during open().
         if self._in_transaction() or self._reader is None:
             return self._writer
         return self._reader
@@ -100,11 +86,7 @@ class Database:
 
     @asynccontextmanager
     async def transaction(self) -> AsyncGenerator[aiosqlite.Connection, None]:
-        """Run writes atomically: commits on success, rolls back on error.
-
-        Keep the block to database work: the lock is held until it exits, so
-        awaiting a slow tool call or HTTP request inside it stalls every write.
-        """
+        """Commits on success, rolls back on error. Keep slow work out: it holds the write lock."""
         if self._in_transaction():
             raise NestedTransactionError(
                 "already inside a transaction; use its `conn` instead of opening another"
@@ -124,7 +106,7 @@ class Database:
                 self._tx_task = None
 
     async def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
-        """Run a single write in its own transaction. Returns the affected row count."""
+        """Returns the affected row count."""
         async with self.transaction() as conn:
             cur = await conn.execute(sql, tuple(params))
             return cur.rowcount
@@ -141,7 +123,7 @@ class Database:
             if version <= current:
                 continue
             async with self.transaction() as conn:
-                # executescript() would commit implicitly, so run statements one by one.
+                # executescript() would commit implicitly.
                 for statement in _split_sql(path.read_text()):
                     await conn.execute(statement)
                 await conn.execute(f"PRAGMA user_version = {version}")
@@ -161,8 +143,7 @@ def _migrations() -> list[tuple[int, Path]]:
 
 
 def _split_sql(script: str) -> list[str]:
-    # Naive split on ";": fine for plain DDL. Don't put ";" inside string
-    # literals or triggers in migration files.
+    # Naive split: no ";" inside strings or triggers in migrations.
     lines = [line for line in script.splitlines() if not line.strip().startswith("--")]
     return [s.strip() for s in "\n".join(lines).split(";") if s.strip()]
 

@@ -1,12 +1,4 @@
-"""Widget placements on screens.
-
-Every function is scoped by `screen_id`, so a placement can only be edited
-through the screen it belongs to. Use `add` / `update` / `remove` for a single
-drag, resize or targeted agent edit, and `replace` to swap a whole layout
-(auto-arrange, undo, an agent building a screen from scratch).
-
-Every change bumps the owning screen's `updated_at`.
-"""
+"""Widget placements, always scoped by `screen_id`. Every change bumps the screen's `updated_at`."""
 
 import sqlite3
 
@@ -21,7 +13,7 @@ class UnknownWidget(ValueError):
     """A placement references a widget that doesn't exist."""
 
 
-# Draw order: lowest z first, ties broken by insertion order.
+# Lowest z first, then insertion order.
 _ORDER = "ORDER BY z, rowid"
 
 
@@ -51,7 +43,7 @@ def _values(p: PlacementCreate) -> tuple:
 
 
 async def _touch_screen(conn: aiosqlite.Connection, screen_id: str) -> bool:
-    """Bump the screen's updated_at. Returns False if the screen doesn't exist."""
+    """Returns False if the screen doesn't exist."""
     cur = await conn.execute("UPDATE screens SET updated_at = ? WHERE id = ?", (now(), screen_id))
     return cur.rowcount > 0
 
@@ -59,7 +51,7 @@ async def _touch_screen(conn: aiosqlite.Connection, screen_id: str) -> bool:
 async def insert(
     conn: aiosqlite.Connection, screen_id: str, placements: list[PlacementCreate]
 ) -> list[Placement]:
-    """Insert within an open transaction. Used by `screens.create` and below."""
+    """Insert within an open transaction."""
     created = [Placement(id=new_id(), **p.model_dump()) for p in placements]
     try:
         await conn.executemany(
@@ -76,7 +68,7 @@ async def insert(
 
 
 async def list_for_screens(db: Database, screen_ids: list[str]) -> dict[str, list[Placement]]:
-    """Placements for several screens in one query, keyed by screen id, in draw order."""
+    """Keyed by screen id, in draw order."""
     if not screen_ids:
         return {}
     rows = await db.fetchall(
@@ -91,7 +83,6 @@ async def list_for_screens(db: Database, screen_ids: list[str]) -> dict[str, lis
 
 
 async def screens_using_widget(db: Database, widget_id: str) -> list[str]:
-    """Names of the screens that place this widget."""
     rows = await db.fetchall(
         "SELECT DISTINCT s.name FROM placements p JOIN screens s ON s.id = p.screen_id "
         "WHERE p.widget_id = ? ORDER BY s.name",
@@ -115,10 +106,8 @@ async def add(db: Database, screen_id: str, data: PlacementCreate) -> Placement 
 async def update(
     db: Database, screen_id: str, placement_id: str, changes: PlacementUpdate
 ) -> Placement | None:
-    """Apply only the fields set in `changes`, re-validating the whole placement
-    (so the box must still fit the panel). Returns None if not found on this screen."""
+    """Re-validates the whole placement. Returns None if not found on this screen."""
     async with db.transaction() as conn:
-        # Read-modify-write inside the transaction so concurrent edits can't interleave.
         async with conn.execute(
             "SELECT * FROM placements WHERE id = ? AND screen_id = ?", (placement_id, screen_id)
         ) as cur:
@@ -155,8 +144,7 @@ async def remove(db: Database, screen_id: str, placement_id: str) -> bool:
 async def replace(
     db: Database, screen_id: str, placements: list[PlacementCreate]
 ) -> list[Placement] | None:
-    """Swap a screen's whole layout in one transaction. Placements get new ids.
-    Returns None if the screen doesn't exist."""
+    """Placements get new ids. Returns None if the screen doesn't exist."""
     async with db.transaction() as conn:
         if not await _touch_screen(conn, screen_id):
             return None

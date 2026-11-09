@@ -1,9 +1,4 @@
-"""The scheduler loop: wakes every `tick_seconds`, runs automations that are due.
-
-Started as a background task from `main.py`'s lifespan. `Runner` is shared with
-the API so a manual "run now" and a scheduled run of the same automation never
-overlap.
-"""
+"""Scheduler loop (interval automations) and Runner (runs + on_change triggers)."""
 
 import asyncio
 import logging
@@ -12,9 +7,10 @@ from datetime import UTC, datetime
 from app.db import automations
 from app.db.database import Database
 from app.models import Automation
-from app.models.automation import IntervalSchedule, RunStatus
+from app.models.automation import IntervalSchedule
 
-from .executor import DEFAULT_TIMEOUT_SECONDS, run_automation
+from .executor import DEFAULT_TIMEOUT_SECONDS, RunResult, run_automation
+from .triggers import watches
 
 log = logging.getLogger(__name__)
 
@@ -24,32 +20,86 @@ def is_due(automation: Automation, now: datetime) -> bool:
         return False
     schedule = automation.schedule
     if not isinstance(schedule, IntervalSchedule):
-        return False  # manual: only runs when triggered
+        return False
     if automation.last_run_at is None:
-        return True  # never run: run on the next tick
+        return True
     elapsed = (now - automation.last_run_at).total_seconds()
     return elapsed >= schedule.every_seconds
 
 
+def can_trigger(automation: Automation) -> bool:
+    return automation.enabled and automation.status != "blocked"
+
+
 class Runner:
-    """Runs automations one at a time per automation (concurrently across them)."""
+    """One run at a time per automation. Shared with the API."""
 
     def __init__(self, db: Database, *, timeout: float = DEFAULT_TIMEOUT_SECONDS):
         self.db = db
         self.timeout = timeout
         self._locks: dict[str, asyncio.Lock] = {}
+        # Triggered runs waiting for the lock; repeat triggers fold into them.
+        self._queued: set[str] = set()
+        self._tasks: set[asyncio.Task] = set()
 
     def is_running(self, automation_id: str) -> bool:
         lock = self._locks.get(automation_id)
         return lock is not None and lock.locked()
 
-    async def run(self, automation: Automation) -> RunStatus:
-        lock = self._locks.setdefault(automation.id, asyncio.Lock())
-        async with lock:
-            return await run_automation(self.db, automation, timeout=self.timeout)
+    async def run(self, automation: Automation) -> RunResult:
+        async with self._locks.setdefault(automation.id, asyncio.Lock()):
+            result = await run_automation(self.db, automation, timeout=self.timeout)
+        if result.changed:
+            await self.notify_changed([automation.output_key])
+        return result
+
+    async def notify_changed(self, keys: list[str]) -> list[str]:
+        """Start automations watching any of `keys` in the background."""
+        started = []
+        for a in await automations.list_all(self.db, enabled_only=True):
+            if can_trigger(a) and any(watches(a, k) for k in keys):
+                self.trigger(a.id)
+                started.append(a.id)
+        return started
+
+    def trigger(self, automation_id: str) -> None:
+        if automation_id in self._queued:
+            return
+        self._queued.add(automation_id)
+        task = asyncio.create_task(self._run_triggered(automation_id))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _run_triggered(self, automation_id: str) -> None:
+        try:
+            async with self._locks.setdefault(automation_id, asyncio.Lock()):
+                # Triggers after this point queue another run.
+                self._queued.discard(automation_id)
+                automation = await automations.get(self.db, automation_id)
+                if automation is None or not can_trigger(automation):
+                    return
+                result = await run_automation(self.db, automation, timeout=self.timeout)
+            if result.changed:
+                await self.notify_changed([automation.output_key])
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("triggered run of automation %s failed", automation_id)
+        finally:
+            self._queued.discard(automation_id)
+
+    async def drain(self) -> None:
+        """Wait for all triggered runs, including ones they trigger."""
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
+    async def shutdown(self) -> None:
+        for task in list(self._tasks):
+            task.cancel()
+        await asyncio.gather(*list(self._tasks), return_exceptions=True)
 
     async def tick(self, now: datetime | None = None) -> list[str]:
-        """Run every due automation once. Returns the ids that were run."""
+        """Returns the ids that were run."""
         now = now or datetime.now(UTC)
         due = [
             a for a in await automations.list_all(self.db, enabled_only=True)
@@ -67,6 +117,5 @@ async def scheduler_loop(runner: Runner, tick_seconds: float) -> None:
         except asyncio.CancelledError:
             raise
         except Exception:
-            # e.g. a db error while listing automations: log it and try again next tick.
             log.exception("scheduler tick failed")
         await asyncio.sleep(tick_seconds)

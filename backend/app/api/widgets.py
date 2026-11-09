@@ -1,5 +1,3 @@
-"""Widgets: reusable templates that screens place."""
-
 from fastapi import APIRouter, status
 
 from app.db import widgets
@@ -28,11 +26,10 @@ async def get_widget(db: DB, widget_id: str) -> Widget:
 
 @router.put("/{widget_id}")
 async def update_widget(db: DB, widget_id: str, data: WidgetCreate) -> Widget:
-    """Updates every screen that places this widget."""
     return found(await widgets.update(db, widget_id, data), "widget", widget_id)
 
 
 @router.delete("/{widget_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_widget(db: DB, widget_id: str) -> None:
-    # 409 if any screen still places it.
+    # 409 if a screen still places it.
     found(await widgets.delete(db, widget_id), "widget", widget_id)

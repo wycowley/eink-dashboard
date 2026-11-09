@@ -1,8 +1,4 @@
-"""Connections own credentials. Tools reference a connection_id, never raw secrets.
-
-Secret *values* deliberately have no model here: they only travel from `db.secrets`
-to the caller that passes them into a tool's `run()`.
-"""
+"""Connections own credentials. Secret values have no model; see `db/secrets.py`."""
 
 from datetime import datetime
 from typing import Literal
@@ -27,5 +23,4 @@ class Connection(ConnectionCreate, Stored):
     last_ok_at: datetime | None = None
     last_error: str | None = None
     expires_at: datetime | None = None
-    # Names (not values) of the secrets stored for this connection.
     secret_names: list[str] = Field(default_factory=list)

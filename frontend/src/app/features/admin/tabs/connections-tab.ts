@@ -23,7 +23,6 @@ export class ConnectionsTab {
   protected readonly store = inject(AdminStore);
   private readonly clock = inject(Clock);
 
-  /** Display rows: each connection plus its formatted fields. Re-derives every clock tick. */
   protected readonly rows = computed(() => {
     const now = this.clock.now();
     return this.store.connections().map((connection) => ({
@@ -54,7 +53,7 @@ export class ConnectionsTab {
     });
   }
 
-  /** A secret a linked tool needs (missing ones first), else one it already has. */
+  /** A secret a linked tool needs, missing ones first. */
   private suggestedSecretName(c: Connection): string {
     const needed = this.store
       .tools()

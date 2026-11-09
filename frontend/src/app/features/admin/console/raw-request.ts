@@ -1,11 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiClient } from '../../../core/api/api-client';
 
-/**
- * The console's way to call the API. Unlike core/services it is untyped and
- * returns error responses as data, which only a debugging tool wants. Kept in
- * this feature so nothing else uses it.
- */
+/** Untyped API calls that return errors as data. Admin console only. */
 @Injectable({ providedIn: 'root' })
 export class RawRequest {
   private readonly api = inject(ApiClient);

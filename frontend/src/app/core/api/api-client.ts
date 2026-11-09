@@ -7,20 +7,15 @@ const BASE = '/api';
 
 type Params = Record<string, string | number | boolean | undefined>;
 
-/** A response exactly as the server sent it, for debugging tools. */
 export interface RawResponse {
   /** HTTP status, or 0 when the backend couldn't be reached. */
   status: number;
   ok: boolean;
   ms: number;
-  /** Parsed JSON when the body was JSON, otherwise the raw text. */
   body: unknown;
 }
 
-/**
- * The only code that talks to HttpClient. Resource services in core/services
- * build on it; components never use it (or HttpClient) directly.
- */
+/** The only code that uses HttpClient. */
 @Injectable({ providedIn: 'root' })
 export class ApiClient {
   private readonly http = inject(HttpClient);
@@ -41,7 +36,7 @@ export class ApiClient {
     return this.http.delete<void>(BASE + path);
   }
 
-  /** Any request, never failing on HTTP errors: the caller gets status, timing and body. */
+  /** Never fails on HTTP errors. */
   raw(method: string, path: string, body?: unknown): Observable<RawResponse> {
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);

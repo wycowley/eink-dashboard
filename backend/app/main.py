@@ -1,9 +1,4 @@
-"""FastAPI app. The lifespan opens the database, starts the automation scheduler
-and (later) the Playwright browser.
-
-Route order matters: register `/api/...` and `/render/...` routers before the
-SPA's catch-all static route so the web app doesn't swallow them.
-"""
+"""FastAPI app. Register `/api` and `/render` routers before the SPA catch-all."""
 
 import asyncio
 import contextlib
@@ -31,8 +26,7 @@ from app.runtime.scheduler import Runner, scheduler_loop
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
-    # Uvicorn only configures its own loggers; this makes app.* INFO logs
-    # (e.g. each automation run) show up in the server output.
+    # Show app.* INFO logs (uvicorn only configures its own).
     logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s - %(message)s")
 
     @asynccontextmanager
@@ -53,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 scheduler.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await scheduler
+            await app.state.runner.shutdown()
             await app.state.db.close()
 
     app = FastAPI(title="E-ink Dashboard", lifespan=lifespan)

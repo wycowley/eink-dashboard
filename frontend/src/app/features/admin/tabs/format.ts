@@ -6,22 +6,24 @@ export const preview = (v: unknown) => (typeof v === 'string' ? v : JSON.stringi
 
 export function scheduleText(a: Automation): string {
   if (a.schedule.kind === 'manual') return 'manual';
+  if (a.schedule.kind === 'on_change') return `when ${a.schedule.keys.join(', ')} changes`;
   const s = a.schedule.every_seconds;
   if (s % 3600 === 0) return `every ${s / 3600}h`;
   if (s % 60 === 0) return `every ${s / 60}m`;
   return `every ${s}s`;
 }
 
-/** When an interval automation becomes due (the scheduler picks it up on its next tick). */
 export function nextRun(a: Automation, now: number): string {
-  if (a.schedule.kind !== 'interval' || !a.enabled || a.status === 'blocked') return '—';
+  if (!a.enabled || a.status === 'blocked') return '—';
+  if (a.schedule.kind === 'on_change') return 'on change';
+  if (a.schedule.kind !== 'interval') return '—';
   if (!a.last_run_at) return 'next tick';
   const due = new Date(a.last_run_at).getTime() + a.schedule.every_seconds * 1000;
   const s = Math.round((due - now) / 1000);
   return s <= 0 ? 'due now' : `in ${s}s`;
 }
 
-/** Example tool inputs from its JSON schema: defaults where given, blanks otherwise. */
+/** Defaults where the schema gives them, blanks otherwise. */
 export function exampleInputs(schema: JsonSchema): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [name, prop] of Object.entries(schema.properties ?? {})) {
@@ -32,4 +34,17 @@ export function exampleInputs(schema: JsonSchema): Record<string, unknown> {
     else out[name] = '';
   }
   return out;
+}
+
+/** Keys of every `{"$state": key}` in `value`. */
+export function stateRefs(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(stateRefs);
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value);
+    if (entries.length === 1 && entries[0][0] === '$state' && typeof entries[0][1] === 'string') {
+      return [entries[0][1]];
+    }
+    return entries.flatMap(([, v]) => stateRefs(v));
+  }
+  return [];
 }

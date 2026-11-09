@@ -1,13 +1,9 @@
-"""Stored tool namespaces. Builtin namespaces live in code, not here."""
-
 from app.models import Namespace, NamespaceCreate
 
 from .database import Database, new_id, now
 
 
 class NamespaceInUse(Exception):
-    """Raised when deleting a namespace that still has tools."""
-
     def __init__(self, namespace_id: str, tool_names: list[str]):
         self.namespace_id = namespace_id
         self.tool_names = tool_names

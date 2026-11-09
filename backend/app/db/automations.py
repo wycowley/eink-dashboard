@@ -12,7 +12,9 @@ def _row_to_automation(row) -> Automation:
         name=row["name"],
         description=row["description"],
         schedule=from_json(row["schedule"]),
-        steps=from_json(row["steps"]),
+        tool=row["tool"],
+        inputs=from_json(row["inputs"]),
+        output_key=row["output_key"],
         enabled=bool(row["enabled"]),
         status=row["status"],
         last_run_at=row["last_run_at"],
@@ -28,7 +30,9 @@ def _values(data: AutomationCreate) -> tuple:
         data.name,
         data.description,
         to_json(data.schedule.model_dump()),
-        to_json([s.model_dump() for s in data.steps]),
+        data.tool,
+        to_json(data.inputs),
+        data.output_key,
         int(data.enabled),
     )
 
@@ -36,8 +40,8 @@ def _values(data: AutomationCreate) -> tuple:
 async def create(db: Database, data: AutomationCreate) -> Automation:
     automation_id, ts = new_id(), now()
     await db.execute(
-        "INSERT INTO automations (id, name, description, schedule, steps, enabled, "
-        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO automations (id, name, description, schedule, tool, inputs, output_key, "
+        "enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (automation_id, *_values(data), ts, ts),
     )
     return await get(db, automation_id)
@@ -58,8 +62,8 @@ async def list_all(db: Database, *, enabled_only: bool = False) -> list[Automati
 
 async def update(db: Database, automation_id: str, data: AutomationCreate) -> Automation | None:
     count = await db.execute(
-        "UPDATE automations SET name = ?, description = ?, schedule = ?, steps = ?, "
-        "enabled = ?, updated_at = ? WHERE id = ?",
+        "UPDATE automations SET name = ?, description = ?, schedule = ?, tool = ?, "
+        "inputs = ?, output_key = ?, enabled = ?, updated_at = ? WHERE id = ?",
         (*_values(data), now(), automation_id),
     )
     return await get(db, automation_id) if count else None
@@ -73,7 +77,6 @@ async def record_run(
     error: str | None = None,
     at: datetime | None = None,
 ) -> None:
-    """Called by the executor after each run."""
     await db.execute(
         "UPDATE automations SET last_run_at = ?, last_run_status = ?, last_error = ? "
         "WHERE id = ?",

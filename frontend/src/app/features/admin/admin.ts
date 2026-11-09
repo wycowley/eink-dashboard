@@ -11,7 +11,6 @@ import { ToolsTab } from './tabs/tools-tab';
 
 type TabId = 'state' | 'automations' | 'tools' | 'connections' | 'namespaces';
 
-/** Developer debug page: live tables of backend data plus a raw request console. */
 @Component({
   selector: 'app-admin',
   imports: [

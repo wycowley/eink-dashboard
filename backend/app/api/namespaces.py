@@ -1,4 +1,4 @@
-"""Stored tool namespaces. Builtin namespaces live in code and aren't listed here (yet)."""
+"""Stored tool namespaces. Builtin ones aren't listed yet."""
 
 from fastapi import APIRouter, status
 
@@ -18,7 +18,6 @@ async def list_namespaces(db: DB) -> list[Namespace]:
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_namespace(db: DB, data: NamespaceCreate) -> Namespace:
-    # Duplicate name -> 409 (errors.py).
     return await namespaces.create(db, data)
 
 
@@ -34,5 +33,4 @@ async def update_namespace(db: DB, namespace_id: str, data: NamespaceCreate) -> 
 
 @router.delete("/{namespace_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_namespace(db: DB, namespace_id: str) -> None:
-    # 409 if tools still belong to it.
     found(await namespaces.delete(db, namespace_id), "namespace", namespace_id)

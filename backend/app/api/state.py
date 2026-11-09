@@ -9,7 +9,7 @@ from app.db import state
 from app.models import StateEntry
 from app.models.common import Model
 
-from .deps import DB
+from .deps import DB, AutomationRunner
 from .errors import found
 
 router = APIRouter(prefix="/state", tags=["state"])
@@ -32,8 +32,10 @@ async def get_state(db: DB, key: str) -> StateEntry:
 
 
 @router.put("/{key}")
-async def set_state(db: DB, key: str, body: StateWrite) -> StateEntry:
-    return await state.set(db, key, body.value, source=USER_SOURCE)
+async def set_state(db: DB, runner: AutomationRunner, key: str, body: StateWrite) -> StateEntry:
+    if await state.write(db, key, body.value, source=USER_SOURCE):
+        await runner.notify_changed([key])
+    return await state.get(db, key)
 
 
 @router.delete("/{key}", status_code=status.HTTP_204_NO_CONTENT)

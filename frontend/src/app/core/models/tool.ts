@@ -22,7 +22,6 @@ export interface Tool {
   namespace_id: string;
   input_schema: JsonSchema;
   output_schema: JsonSchema;
-  /** Names of the secrets it needs, loaded from its connection at run time. */
   secrets: string[];
   connection_id: string | null;
   config: Record<string, unknown>;

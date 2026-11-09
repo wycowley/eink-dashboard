@@ -26,11 +26,7 @@ export interface ConsoleDraft {
 
 const REFRESH_MS = 3000;
 
-/**
- * State for the admin page: every resource list, polling, and the console draft
- * that table buttons fill in. Provided by the Admin component, so it lives and
- * dies with the page and keeps nothing between visits.
- */
+/** Provided by the Admin component, so nothing survives a reload. */
 @Injectable()
 export class AdminStore {
   private readonly healthApi = inject(HealthApi);
@@ -52,13 +48,11 @@ export class AdminStore {
   readonly loadError = signal<string | null>(null);
   readonly lastLoaded = signal<string | null>(null);
   readonly autoRefresh = signal(true);
-  /** Ids of automations with a "Run now" in flight. */
   readonly running = signal<ReadonlySet<string>>(new Set());
 
   readonly draft = signal<ConsoleDraft>({ method: 'GET', path: '/state', body: '' });
 
   constructor() {
-    // Load now, then poll while auto-refresh is on.
     effect((onCleanup) => {
       untracked(() => this.load());
       if (!this.autoRefresh()) return;
@@ -109,7 +103,6 @@ export class AdminStore {
     );
   }
 
-  /** Fill in the request console (without sending). */
   prefill(draft: ConsoleDraft): void {
     this.draft.set(draft);
   }

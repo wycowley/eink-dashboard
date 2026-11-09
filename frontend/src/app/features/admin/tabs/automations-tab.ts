@@ -5,16 +5,16 @@ import { Clock } from '../../../shared/clock';
 import { JsonView } from '../../../shared/json-view';
 import { ago } from '../../../shared/relative-time';
 import { AdminStore } from '../admin-store';
-import { nextRun, pretty, scheduleText } from './format';
+import { nextRun, pretty, scheduleText, stateRefs } from './format';
 
 const RUN_TONE: Record<RunStatus, Tone> = { ok: 'ok', error: 'err', timeout: 'err' };
 
 const NEW_AUTOMATION = {
   name: 'my automation',
   schedule: { kind: 'interval', every_seconds: 60 },
-  steps: [
-    { tool: 'weather', inputs: { location: 'Provo,US', units: 'imperial' }, output_key: 'weather.now' },
-  ],
+  tool: 'weather',
+  inputs: { location: 'Provo,US', units: 'imperial' },
+  output_key: 'weather.now',
 };
 
 @Component({
@@ -26,7 +26,6 @@ export class AutomationsTab {
   protected readonly store = inject(AdminStore);
   private readonly clock = inject(Clock);
 
-  /** Display rows: each automation plus its formatted fields. Re-derives every clock tick. */
   protected readonly rows = computed(() => {
     const now = this.clock.now();
     return this.store.automations().map((automation) => ({
@@ -35,6 +34,7 @@ export class AutomationsTab {
       lastRunAgo: ago(automation.last_run_at, now),
       lastRunTone: automation.last_run_status ? RUN_TONE[automation.last_run_status] : 'neutral',
       next: nextRun(automation, now),
+      reads: stateRefs(automation.inputs).join(', '),
     }));
   });
 
@@ -49,11 +49,11 @@ export class AutomationsTab {
   }
 
   protected edit(a: Automation): void {
-    const { name, description, schedule, steps, enabled } = a;
+    const { name, description, schedule, tool, inputs, output_key, enabled } = a;
     this.store.prefill({
       method: 'PUT',
       path: `/automations/${a.id}`,
-      body: pretty({ name, description, schedule, steps, enabled }),
+      body: pretty({ name, description, schedule, tool, inputs, output_key, enabled }),
     });
   }
 

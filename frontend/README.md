@@ -9,12 +9,12 @@ npm test           # unit tests (Vitest)
 npm run build      # static files in dist/frontend/browser
 ```
 
-In dev, `ng serve` proxies `/api` to the backend using [proxy.conf.json](proxy.conf.json) (currently `http://localhost:8001`; change it there). In production the backend serves the built files itself, so the app always calls same-origin `/api`.
+In dev, `ng serve` proxies `/api` to the backend using [proxy.conf.json](proxy.conf.json) (currently `http://localhost:8001`; change it there).
 
 ## Routes
 
 - `/`: the user-facing app (empty for now).
-- `/admin`: a developer debug page, lazy-loaded. Live tables of state, automations, tools, connections and namespaces (click a row for its raw JSON, auto-refreshes every 3s), plus a request console for sending any request to `/api`. Table buttons such as "Run now", "Test…" and "Edit" fill the console in for you. The page keeps nothing between reloads.
+- `/admin`: a developer debug page, lazy-loaded. Live tables of state, automations, tools, connections and namespaces (click a row for its raw JSON, auto-refreshes every 3s), plus a request console for sending any request to `/api`.
 
 ## Layout
 
@@ -46,6 +46,6 @@ src/
 - Templates only display values. Anything derived for display (formatted times, labels, tones) is computed in a `computed()` view model in the component, not with pipes or method calls in the template. Time-relative text reads `Clock.now()` inside that computed so it updates every second.
 - Typed calls fail with an `ApiError` (status + FastAPI `detail`), mapped once in `error-interceptor.ts`.
 - `features/` don't import from each other. Anything two features need moves to `shared/` (UI) or `core/` (data).
-- The one exception is `features/admin/console/raw-request.ts`: a debugging tool that needs untyped requests and error responses as data, so it uses `ApiClient.raw()`. Keep it inside the admin feature.
+- Exception: `features/admin/console/raw-request.ts` uses `ApiClient.raw()`. Keep it inside the admin feature.
 - File naming follows the current Angular style guide: no type suffix for components (`admin.ts`, class `Admin`), a hyphenated type for everything else (`admin-store.ts`, `error-interceptor.ts`). Services in `core/services` are named for the API they wrap (`automations-api.ts`, class `AutomationsApi`).
 - Models are hand-written to match the Pydantic models. If they start drifting, generate them from FastAPI's OpenAPI schema (`/openapi.json`) instead.

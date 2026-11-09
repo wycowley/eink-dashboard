@@ -1,12 +1,4 @@
-"""Dispatch for builtin tools.
-
-Metadata (description, schemas, secrets, namespace, connection) lives in the
-`tools` table for every kind, including `builtin` - see `db/migrations`. This
-registry only maps a tool's name to the Python code that runs it, which is the
-one part a db row can never hold.
-
-Each builtin module registers itself when imported (see `tools/builtin/`).
-"""
+"""Maps builtin tool names to their code. Their metadata is a `tools` row like any other kind."""
 
 from typing import Any, Protocol
 

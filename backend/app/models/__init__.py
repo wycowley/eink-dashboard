@@ -1,16 +1,11 @@
-"""Pydantic schemas: the source of truth for every artifact's shape.
-
-The same schemas define what `db/` stores, what `api/` validates, and the
-structured output agents must produce. Imports nothing from the app except
-constants in `app.config`.
-"""
+"""Pydantic schemas for every artifact."""
 
 from .automation import (
     Automation,
     AutomationCreate,
-    AutomationStep,
     IntervalSchedule,
     ManualSchedule,
+    OnChangeSchedule,
     Schedule,
 )
 from .connection import Connection, ConnectionCreate, ConnectionStatus
@@ -24,7 +19,6 @@ from .widget import Widget, WidgetCreate
 __all__ = [
     "Automation",
     "AutomationCreate",
-    "AutomationStep",
     "BuiltinToolConfig",
     "Connection",
     "ConnectionCreate",
@@ -34,6 +28,7 @@ __all__ = [
     "ManualSchedule",
     "Namespace",
     "NamespaceCreate",
+    "OnChangeSchedule",
     "Placement",
     "PlacementCreate",
     "PlacementUpdate",

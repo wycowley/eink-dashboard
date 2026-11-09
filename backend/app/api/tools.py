@@ -1,10 +1,4 @@
-"""Tool definitions, including builtins (seeded by migrations - see models/tool.py).
-
-Builtin rows are read-only here: create/update bodies are typed `ToolCreate`,
-which can't set `kind="builtin"`, and update/delete on an existing builtin
-row are rejected below. The one thing a user can change on any tool is which
-connection it runs with (`PUT /tools/{id}/connection`).
-"""
+"""Tool definitions. Builtin rows are read-only except for their connection."""
 
 from typing import Any
 
@@ -30,7 +24,7 @@ class ToolConnection(Model):
 
 
 async def _check_refs(db: DB, data: ToolCreate) -> None:
-    """Turn dangling references into a clear 422 instead of a generic FK conflict."""
+    """422 instead of a generic FK conflict."""
     if not await namespaces.get(db, data.namespace_id):
         raise HTTPException(
             UNPROCESSABLE, f"namespace {data.namespace_id} doesn't exist"
@@ -89,8 +83,7 @@ async def set_tool_connection(db: DB, tool_id: str, body: ToolConnection) -> Too
 
 @router.post("/{tool_id}/test")
 async def test_tool(db: DB, tool_id: str, body: ToolTestRequest) -> dict:
-    """Run a tool once with the given inputs and return its output (nothing is written to state).
-    A failing tool is a 422 whose detail is the (secret-scrubbed) error."""
+    """Run once without writing state. A failing tool is a 422 with the scrubbed error."""
     tool = found(await tools.get(db, tool_id), "tool", tool_id)
     try:
         return await call_tool(db, tool.name, body.inputs)

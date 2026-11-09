@@ -1,5 +1,3 @@
--- Tool namespaces: groups of tools for discovery via the Responses API's
--- tool_search. Independent of connections (keyless APIs need one too).
 
 CREATE TABLE namespaces (
     id          TEXT PRIMARY KEY,
@@ -9,8 +7,7 @@ CREATE TABLE namespaces (
     updated_at  TEXT NOT NULL
 );
 
--- Existing tools have no namespace. Park them in one so the NOT NULL column
--- can be added; only created if there is something to park.
+-- Park existing tools in a placeholder namespace, if there are any.
 INSERT INTO namespaces (id, name, description, created_at, updated_at)
 SELECT 'uncategorized', 'uncategorized',
        'Tools created before namespaces existed. Move them into a real namespace.',
@@ -18,7 +15,6 @@ SELECT 'uncategorized', 'uncategorized',
 WHERE EXISTS (SELECT 1 FROM tools);
 
 -- SQLite can't add a NOT NULL foreign key column, so rebuild the table.
--- RESTRICT: a namespace can't be deleted while it still has tools.
 CREATE TABLE tools_new (
     id            TEXT PRIMARY KEY,
     name          TEXT NOT NULL UNIQUE,

@@ -7,7 +7,6 @@ from app.main import create_app
 
 @pytest.fixture
 def client(tmp_path):
-    # Scheduler off: tests trigger runs explicitly so results are deterministic.
     with TestClient(create_app(Settings(data_dir=tmp_path, scheduler_enabled=False))) as c:
         yield c
 
@@ -69,7 +68,8 @@ def test_automations(client):
     body = {
         "name": "weather",
         "schedule": {"kind": "interval", "every_seconds": 600},
-        "steps": [{"tool": "forecast", "output_key": "weather.today"}],
+        "tool": "forecast",
+        "output_key": "weather.today",
     }
     a = client.post("/api/automations", json=body).json()
     assert a["status"] == "active"

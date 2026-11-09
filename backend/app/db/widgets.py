@@ -5,8 +5,6 @@ from .database import Database, new_id, now
 
 
 class WidgetInUse(Exception):
-    """Raised when deleting a widget that screens still place."""
-
     def __init__(self, widget_id: str, screen_names: list[str]):
         self.widget_id = widget_id
         self.screen_names = screen_names
@@ -46,7 +44,7 @@ async def get(db: Database, widget_id: str) -> Widget | None:
 
 
 async def get_many(db: Database, widget_ids: list[str]) -> dict[str, Widget]:
-    """Load the widgets a screen places, keyed by id (for rendering)."""
+    """Keyed by id."""
     ids = list(dict.fromkeys(widget_ids))
     if not ids:
         return {}

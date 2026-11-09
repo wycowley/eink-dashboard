@@ -1,8 +1,4 @@
-"""Screens' own fields. Their layouts live in `placements.py`.
-
-`update()` never touches placements; edit those through `placements`. Reads
-return each screen with its placements attached, in draw order.
-"""
+"""Screens' own fields. Layouts live in `placements.py`; reads attach them in draw order."""
 
 from app.models import Placement, Screen, ScreenCreate, ScreenUpdate
 
@@ -25,7 +21,6 @@ def _row_to_screen(row, screen_placements: list[Placement]) -> Screen:
 
 
 async def create(db: Database, data: ScreenCreate) -> Screen:
-    """Creates the screen and its initial placements in one transaction."""
     screen_id, ts = new_id(), now()
     async with db.transaction() as conn:
         await conn.execute(
@@ -64,8 +59,8 @@ async def list_all(db: Database, *, enabled_only: bool = False) -> list[Screen]:
 
 
 async def update(db: Database, screen_id: str, changes: ScreenUpdate) -> Screen | None:
-    """Apply only the fields set in `changes`. Placements are left alone."""
-    # Every screen column is NOT NULL, so None always means "leave unchanged".
+    """Placements are left alone."""
+    # Every column is NOT NULL, so None means "unchanged".
     fields = changes.model_dump(exclude_none=True)
     if "rules" in fields:
         fields["rules"] = to_json(fields["rules"])
@@ -73,7 +68,7 @@ async def update(db: Database, screen_id: str, changes: ScreenUpdate) -> Screen 
         fields["enabled"] = int(fields["enabled"])
     fields["updated_at"] = now()
 
-    # Column names come from the ScreenUpdate model, never from user input.
+    # Column names come from ScreenUpdate, never user input.
     assignments = ", ".join(f"{col} = ?" for col in fields)
     count = await db.execute(
         f"UPDATE screens SET {assignments} WHERE id = ?", (*fields.values(), screen_id)
@@ -82,5 +77,5 @@ async def update(db: Database, screen_id: str, changes: ScreenUpdate) -> Screen 
 
 
 async def delete(db: Database, screen_id: str) -> bool:
-    """Deletes the screen and (via cascade) its placements; the widgets remain."""
+    """Cascades to placements; widgets remain."""
     return await db.execute("DELETE FROM screens WHERE id = ?", (screen_id,)) > 0

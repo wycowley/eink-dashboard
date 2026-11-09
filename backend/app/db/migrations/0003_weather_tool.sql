@@ -1,8 +1,4 @@
--- Seed the `weather` builtin tool. Builtin tools get a row like every other
--- kind (so GET /tools lists them and they can hold a connection_id); the
--- dispatch logic still lives in code, under app/tools/builtin/weather.py.
--- If that implementation's inputs/outputs/secrets ever change, add a new
--- migration to UPDATE this row - never edit this one after it has shipped.
+-- Seed the `weather` builtin tool row (code: app/tools/builtin/weather.py).
 
 INSERT INTO namespaces (id, name, description, created_at, updated_at)
 VALUES (

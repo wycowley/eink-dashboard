@@ -9,9 +9,9 @@ from .common import Model
 class StateEntry(Model):
     key: str
     value: Any
-    # What wrote it, e.g. "automation:<id>" or "system".
+    # e.g. "automation:<id>" or "user".
     source: str | None = None
-    # Set when the producer is failing, so screens can show last-good values marked stale.
+    # The producer is failing; the value is last-good.
     stale: bool = False
     updated_at: datetime
 

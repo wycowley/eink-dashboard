@@ -1,5 +1,4 @@
-/* Design tokens and shared primitives (tables, buttons, badges, inputs, JSON).
-   Feature-specific layout lives in each component's own CSS. */
+/* Design tokens and shared primitives. */
 
 :root {
   --bg: #f7f7f5;

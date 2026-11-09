@@ -1,5 +1,3 @@
-"""Tool definitions of every kind. Builtin rows are seeded by migrations; their code is in tools/builtin/."""
-
 from app.models import Tool, ToolCreate
 
 from .database import Database, from_json, new_id, now, to_json
@@ -88,8 +86,7 @@ async def delete(db: Database, tool_id: str) -> bool:
 
 
 async def set_connection(db: Database, tool_id: str, connection_id: str | None) -> Tool | None:
-    """Link a tool to the connection whose secrets it runs with. Allowed for every
-    kind, including builtin: it's the user's choice of account, not the tool's definition."""
+    """Allowed for builtins too."""
     count = await db.execute(
         "UPDATE tools SET connection_id = ?, updated_at = ? WHERE id = ?",
         (connection_id, now(), tool_id),

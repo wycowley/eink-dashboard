@@ -1,4 +1,4 @@
-/** Mirrors backend/app/models/connection.py. Secret values never reach the frontend. */
+/** Mirrors backend/app/models/connection.py. */
 export type ConnectionType = 'none' | 'api_key' | 'secret_url' | 'oauth' | 'mcp';
 export type ConnectionStatus = 'connected' | 'expiring' | 'needs_reauth' | 'error';
 
@@ -15,7 +15,6 @@ export interface Connection extends Required<ConnectionCreate> {
   last_ok_at: string | null;
   last_error: string | null;
   expires_at: string | null;
-  /** Names (not values) of the secrets stored for this connection. */
   secret_names: string[];
   created_at: string;
   updated_at: string;

@@ -53,7 +53,7 @@ async def set_status(
     error: str | None = None,
     expires_at: datetime | None = None,
 ) -> None:
-    """Record a health result. A `connected` status also stamps `last_ok_at`."""
+    """A `connected` status also stamps `last_ok_at`."""
     ts = now()
     await db.execute(
         "UPDATE connections SET status = ?, last_error = ?, "
@@ -72,5 +72,5 @@ async def set_status(
 
 
 async def delete(db: Database, connection_id: str) -> bool:
-    """Deletes the connection and (via cascade) its secrets."""
+    """Cascades to its secrets."""
     return await db.execute("DELETE FROM connections WHERE id = ?", (connection_id,)) > 0

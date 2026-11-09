@@ -28,7 +28,6 @@ export class RequestConsole {
   protected readonly response = signal<RawResponse | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly sending = signal(false);
-  /** In memory only: cleared when the page reloads. */
   protected readonly history = signal<HistoryItem[]>([]);
 
   protected update(patch: Partial<ConsoleDraft>): void {

@@ -23,7 +23,7 @@ def _fake_openweather(monkeypatch, status=200, body=FAKE_RESPONSE):
 
     async def fake_get(self, url, params=None, **kwargs):
         calls.append(params)
-        # Mirror httpx: the error message includes the full URL, api key and all.
+        # Like httpx, include the URL (and api key) in the error.
         return httpx.Response(status, json=body, request=httpx.Request("GET", url, params=params))
 
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
@@ -43,7 +43,9 @@ def _weather_automation(**overrides):
     fields = {
         "name": "weather",
         "schedule": {"kind": "interval", "every_seconds": 600},
-        "steps": [{"tool": "weather", "inputs": {"location": "London,GB"}, "output_key": "weather.now"}],
+        "tool": "weather",
+        "inputs": {"location": "London,GB"},
+        "output_key": "weather.now",
     }
     return AutomationCreate(**(fields | overrides))
 
@@ -53,7 +55,7 @@ async def test_run_writes_state_and_records_ok(db, monkeypatch):
     await _link_weather_key(db)
     a = await automations.create(db, _weather_automation())
 
-    assert await run_automation(db, a) == "ok"
+    assert (await run_automation(db, a)).status == "ok"
 
     assert calls[0]["appid"] == "sekrit-key"
     entry = await state.get(db, "weather.now")
@@ -65,7 +67,7 @@ async def test_run_writes_state_and_records_ok(db, monkeypatch):
 
 async def test_missing_connection_is_a_recorded_error(db):
     a = await automations.create(db, _weather_automation())
-    assert await run_automation(db, a) == "error"
+    assert (await run_automation(db, a)).status == "error"
     after = await automations.get(db, a.id)
     assert "has no connection" in after.last_error
 
@@ -74,10 +76,10 @@ async def test_failure_marks_state_stale_and_scrubs_secret(db, monkeypatch):
     _fake_openweather(monkeypatch)
     await _link_weather_key(db)
     a = await automations.create(db, _weather_automation())
-    assert await run_automation(db, a) == "ok"
+    assert (await run_automation(db, a)).status == "ok"
 
     _fake_openweather(monkeypatch, status=401, body={"message": "Invalid API key"})
-    assert await run_automation(db, a) == "error"
+    assert (await run_automation(db, a)).status == "error"
 
     after = await automations.get(db, a.id)
     assert "401" in after.last_error
@@ -95,7 +97,7 @@ async def test_timeout(db, monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "get", slow_get)
     await _link_weather_key(db)
     a = await automations.create(db, _weather_automation())
-    assert await run_automation(db, a, timeout=0.05) == "timeout"
+    assert (await run_automation(db, a, timeout=0.05)).status == "timeout"
 
 
 async def test_is_due(db):
@@ -118,7 +120,7 @@ async def test_tick_runs_due_only_and_survives_failures(db, monkeypatch):
     await _link_weather_key(db)
     good = await automations.create(db, _weather_automation())
     broken = await automations.create(
-        db, _weather_automation(name="broken", steps=[{"tool": "nope", "output_key": "x"}])
+        db, _weather_automation(name="broken", tool="nope", output_key="x")
     )
     runner = Runner(db)
 
@@ -158,7 +160,9 @@ def test_api_link_connection_test_tool_and_run(tmp_path, monkeypatch):
             json={
                 "name": "weather",
                 "schedule": {"kind": "manual"},
-                "steps": [{"tool": "weather", "inputs": {"location": "London"}, "output_key": "weather.now"}],
+                "tool": "weather",
+                "inputs": {"location": "London"},
+                "output_key": "weather.now",
             },
         ).json()
         ran = client.post(f"/api/automations/{a['id']}/run").json()
@@ -184,7 +188,9 @@ def test_scheduler_runs_in_the_app(tmp_path, monkeypatch):
             json={
                 "name": "weather",
                 "schedule": {"kind": "interval", "every_seconds": 60},
-                "steps": [{"tool": "weather", "inputs": {"location": "London"}, "output_key": "weather.now"}],
+                "tool": "weather",
+                "inputs": {"location": "London"},
+                "output_key": "weather.now",
             },
         )
         deadline = time.monotonic() + 3

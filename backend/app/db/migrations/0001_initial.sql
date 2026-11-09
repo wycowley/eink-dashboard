@@ -1,5 +1,4 @@
--- Initial schema. JSON columns are TEXT holding JSON validated by app/models.
--- Timestamps are ISO-8601 UTC strings.
+-- JSON columns are TEXT; timestamps are ISO-8601 UTC.
 
 CREATE TABLE connections (
     id            TEXT PRIMARY KEY,
@@ -15,7 +14,7 @@ CREATE TABLE connections (
     updated_at    TEXT NOT NULL
 );
 
--- Kept apart from tool definitions; only db/secrets.py reads this table.
+-- Only db/secrets.py reads this table.
 CREATE TABLE secrets (
     connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
     name          TEXT NOT NULL,
@@ -75,9 +74,7 @@ CREATE TABLE screens (
     updated_at  TEXT NOT NULL
 );
 
--- A widget placed on a screen, in panel pixels. Each placement has its own id
--- so a drag or resize updates one row. RESTRICT: a widget can't be deleted
--- while any screen still uses it.
+-- RESTRICT: a widget in use can't be deleted.
 CREATE TABLE placements (
     id         TEXT PRIMARY KEY,
     screen_id  TEXT NOT NULL REFERENCES screens(id) ON DELETE CASCADE,
