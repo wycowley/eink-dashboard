@@ -46,8 +46,8 @@ async def test_tool_crud(db):
 
     updated = await tools.update(db, tool.id, data.model_copy(update={"description": "x"}))
     assert updated.description == "x"
-    # "weather" is the builtin seeded by migration 0003.
-    assert [t.name for t in await tools.list_all(db)] == ["todoist_tasks", "weather"]
+    # Plus the seeded builtins.
+    assert [t.name for t in await tools.list_all(db)] == ["llm_transform", "todoist_tasks", "weather"]
     assert await tools.delete(db, tool.id)
     assert await tools.get(db, tool.id) is None
 
@@ -62,8 +62,9 @@ def test_tool_config_validated_per_kind():
 async def test_namespace_crud_and_tool_grouping(db):
     todoist, weather = await _namespace(db, "todoist"), await _namespace(db, "open_meteo")
     assert (await namespaces.get_by_name(db, "open_meteo")).id == weather.id
-    # "weather" is the builtin's namespace, seeded by migration 0003.
-    assert [n.name for n in await namespaces.list_all(db)] == ["open_meteo", "todoist", "weather"]
+    assert [n.name for n in await namespaces.list_all(db)] == [
+        "llm", "open_meteo", "todoist", "weather"
+    ]
 
     tool = await tools.create(
         db,
@@ -149,8 +150,8 @@ async def test_namespace_migration_parks_existing_tools(tmp_path):
 
 
 async def test_namespace_migration_skips_placeholder_when_no_tools(db):
-    # Only the builtin weather namespace (migration 0003), no placeholder.
-    assert [n.name for n in await namespaces.list_all(db)] == ["weather"]
+    # Only the seeded builtin namespaces, no placeholder.
+    assert [n.name for n in await namespaces.list_all(db)] == ["llm", "weather"]
 
 
 async def test_automation_crud_and_run_record(db):

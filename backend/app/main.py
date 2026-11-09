@@ -28,6 +28,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     # Show app.* INFO logs (uvicorn only configures its own).
     logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s - %(message)s")
+    # Request URLs can contain API keys (e.g. OpenWeather's appid).
+    for name in ("httpx", "httpx2", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:

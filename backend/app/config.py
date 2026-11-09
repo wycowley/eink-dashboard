@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     scheduler_tick_seconds: float = 5.0
     automation_timeout_seconds: float = 60.0
 
+    llm_provider: str = "openai"
+    llm_model: str = "gpt-5.6-luna"
+
     @property
     def db_path(self) -> Path:
         return self.data_dir / self.db_filename

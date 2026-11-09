@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 from app.db import connections, namespaces, tools
 from app.models import Tool, ToolCreate
 from app.models.common import Model
-from app.runtime.executor import ToolError, call_tool
+from app.runtime.executor import ToolError, call_tool, resolve_inputs
 
 from .deps import DB
 from .errors import UNPROCESSABLE, found
@@ -86,6 +86,6 @@ async def test_tool(db: DB, tool_id: str, body: ToolTestRequest) -> dict:
     """Run once without writing state. A failing tool is a 422 with the scrubbed error."""
     tool = found(await tools.get(db, tool_id), "tool", tool_id)
     try:
-        return await call_tool(db, tool.name, body.inputs)
+        return await call_tool(db, tool.name, await resolve_inputs(db, body.inputs))
     except ToolError as exc:
         raise HTTPException(UNPROCESSABLE, str(exc)) from None

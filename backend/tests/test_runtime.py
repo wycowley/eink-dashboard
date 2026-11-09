@@ -155,6 +155,13 @@ def test_api_link_connection_test_tool_and_run(tmp_path, monkeypatch):
         resp = client.post("/api/tools/weather/test", json={"inputs": {"location": "London"}})
         assert resp.status_code == 200 and resp.json()["location_name"] == "London"
 
+        # $state references are resolved for tests too.
+        client.put("/api/state/home.city", json={"value": "London"})
+        resp = client.post("/api/tools/weather/test", json={"inputs": {"location": {"$state": "home.city"}}})
+        assert resp.status_code == 200
+        resp = client.post("/api/tools/weather/test", json={"inputs": {"location": {"$state": "nope"}}})
+        assert resp.status_code == 422 and "isn't set yet" in resp.json()["detail"]
+
         a = client.post(
             "/api/automations",
             json={

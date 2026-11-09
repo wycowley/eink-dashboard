@@ -34,7 +34,7 @@ backend/
     - the executor: resolves `{"$state": key}` inputs, calls the tool with its secrets, writes the output to state, with a timeout.
     - `triggers.py`: the trigger graph and cycle check.
 - **`llm/`** holds everything LLM-related:
-    - `client.py`: the only code that calls the LLM provider. The `llm_transform` builtin tool uses it.
+    - `client.py`: the only code that calls LLM providers. A small `LLMProvider` interface; only OpenAI (Responses API) for now. Set with `EINK_LLM_PROVIDER` / `EINK_LLM_MODEL` (default `gpt-5.6-luna`). The API key is the `openai_api_key` secret on a connection.
     - the agents (layout, integration, judge) and their prompts. Each turns a prompt into a validated tool, automation or screen. They only run when a user asks.
 - **`display/`** turns a screen plus current state into pixels on the panel:
     - Playwright screenshots the backend's render route (see [Rendering](#rendering)) at 800×480 in black and white.
