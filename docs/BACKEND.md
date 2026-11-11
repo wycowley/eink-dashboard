@@ -16,7 +16,9 @@ backend/
     auth/            # OAuth (PKCE, relay callback, token refresh), MCP server connect/registration
     tools/           # Tool interface + registry, builtin Python tools, HTTP + MCP executors, sandbox
     runtime/         # scheduler loop, automation executor
-    llm/             # LLM client, layout + integration agents, judge, prompts
+    llm/             # LLM client, usage recording, judge
+    ops/             # planned: shared logic behind routers and agent tools, change journal
+    agent/           # the agent loop and its tools; skills planned (see AGENTS.md)
     display/         # Playwright screenshot, change detection, e-ink driver (+ mock)
   tests/
 ```
@@ -25,7 +27,7 @@ backend/
 
 - **`models/`** is the source of truth for every artifact's shape. They define what `db/` stores, what `api/` validates, and what agents must output.
 - **`db/`** is the only code that talks to SQLite. Each repo module reads and writes one entity using `models/` types. Secrets are stored apart from tool definitions. Nested transactions raise; pass the open `conn` to helpers.
-- **`api/`** holds thin routers, all under `/api`: namespaces, tools, automations, widgets, screens (placements nested under each screen), state, connections (secrets nested and write-only: the API returns secret names, never values), and later agents and display. Data-layer exceptions are mapped to HTTP status codes once in `api/errors.py`. They call `db/`, `tools/`, `runtime/`, `llm/` and `display/` directly.
+- **`api/`** holds thin routers, all under `/api`: namespaces, tools, automations, widgets, screens (placements nested under each screen), state, connections (secrets nested and write-only: the API returns secret names, never values), threads (agent turns stream as server-sent events), usage, and later display. Data-layer exceptions are mapped to HTTP status codes once in `api/errors.py`. They call `db/`, `tools/`, `runtime/`, `llm/` and `display/` directly.
 - **`auth/`** gets and maintains credentials: OAuth sign-in (PKCE, `state` nonce, `/oauth/callback`, code exchange), token refresh, and connecting remote MCP servers. It writes to the secrets table, tracks each connection's health status, runs periodic health checks, and publishes `system.connections` to dashboard state. Design: [AUTHENTICATION.md](AUTHENTICATION.md).
 - **`tools/`** holds every kind of tool behind a single interface. See [Tools](#tools).
 - **`runtime/`** contains:
@@ -34,8 +36,11 @@ backend/
     - the executor: resolves `{"$state": key}` inputs, calls the tool with its secrets, writes the output to state, with a timeout.
     - `triggers.py`: the trigger graph and cycle check.
 - **`llm/`** holds everything LLM-related:
-    - `client.py`: the only code that calls LLM providers. A small `LLMProvider` interface; only OpenAI (Responses API) for now. Set with `EINK_LLM_PROVIDER` / `EINK_LLM_MODEL` (default `gpt-5.6-luna`). The API key is the `openai_api_key` secret on a connection.
-    - the agents (layout, integration, judge) and their prompts. Each turns a prompt into a validated tool, automation or screen. They only run when a user asks.
+    - `client.py`: the only code that calls LLM providers. A small `LLMProvider` interface; only OpenAI (Responses API) for now. Set with `EINK_LLM_PROVIDER` / `EINK_LLM_MODEL` (default `gpt-6-luna`). The API key is the `openai_api_key` secret on a connection.
+    - `usage.py`: every provider call reports its tokens and duration here, tagged with its caller (agent turn or automation), and it writes them to `llm_calls` with a cost. `main.py` gives it the database and price table at startup.
+    - later, the judge.
+- **`ops/`** (planned) holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations) and the per-turn change journal. Routers become thin wrappers over it.
+- **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, and hand-declared agent tools. Loadable skills and the tools that call `ops/` are planned. Design: [AGENTS.md](AGENTS.md).
 - **`display/`** turns a screen plus current state into pixels on the panel:
     - Playwright screenshots the backend's render route (see [Rendering](#rendering)) at 800×480 in black and white.
     - Change detection compares the result with the last push and skips the push if it's unchanged.
@@ -43,15 +48,18 @@ backend/
 
 ## Import rules
 
-- `api/` → `auth/`, `tools/`, `runtime/`, `llm/`, `display/`, `db/`, `models/`
+- `api/` → `agent/`, `ops/`, `auth/`, `tools/`, `runtime/`, `llm/`, `display/`, `db/`, `models/`
+- `agent/` → `ops/`, `llm/`, `auth/`, `tools/`, `runtime/`, `display/`, `db/`, `models/`
+- `ops/` → `auth/`, `tools/`, `runtime/`, `display/`, `db/`, `models/`
 - `runtime/` → `auth/`, `tools/`, `db/`, `models/`
 - `auth/` → `db/`, `models/`
 - `llm/` → `tools/` (registry/catalog only), `db/`, `models/`
 - `tools/` → `llm.client` (only), `db/` (loading HTTP/code tool definitions), `models/`
+- `runtime/` → `llm.usage` (only, to tag an automation's LLM calls)
 - `display/` → `db/`, `models/`
 - `models/` imports nothing from the app except constants in `config.py` (e.g. panel size). `config.py` imports nothing from the app.
 - Nothing imports `api/`.
-- `runtime/` never imports `display/` or the agents in `llm/`. The scheduler loop in the lifespan runs due automations, then calls `display/`.
+- `runtime/` never imports `display/` or `agent/`. The scheduler loop in the lifespan runs due automations, then calls `display/`.
 
 ## Tools
 
@@ -68,7 +76,7 @@ Callers (automations, the "test this tool" endpoint, agents) go through the regi
 | Kind | Where it lives | Examples |
 |---|---|---|
 | `builtin` | Python in `tools/builtin/`, in source control | weather, Google Calendar, Gmail, `llm_transform` |
-| `http` | Declarative definition in SQLite, run by `tools/http.py` | an API the user describes to the integration agent |
+| `http` | Declarative definition in SQLite, run by `tools/http.py` | an API the user describes to the agent |
 | `mcp` | Remote MCP server config in SQLite, tool list cached there, called by `tools/mcp.py` | Notion, GitHub |
 | `code` (future) | User- or LLM-written Python in SQLite, run by `tools/sandbox/` | a custom scraper |
 
@@ -95,7 +103,7 @@ app/tools/
 
 ## Rendering
 
-A **widget** is a small HTML/CSS template (written by the layout agent, stored in SQLite). A **screen** is a list of **placements**: a widget in a pixel box (`x, y, w, h`) on the 800×480 panel, with an optional state condition and a `z` order. Layouts are stored in pixels. Grid snapping is a frontend (and layout-agent prompt) concern, so changing the grid never invalidates stored layouts. The Angular app does not render screens.
+A **widget** is a small HTML/CSS template (written by the agent, stored in SQLite). A **screen** is a list of **placements**: a widget in a pixel box (`x, y, w, h`) on the 800×480 panel, with an optional state condition and a `z` order. Layouts are stored in pixels. Grid snapping is a frontend (and `layout` skill guide) concern, so changing the grid never invalidates stored layouts. The Angular app does not render screens.
 
 ```
 GET /render/{screen_id}

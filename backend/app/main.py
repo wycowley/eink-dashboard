@@ -16,11 +16,16 @@ from app.api import (
     namespaces,
     screens,
     state,
+    threads,
     tools,
+    usage,
     widgets,
 )
+from app.agent.turns import TurnManager
 from app.config import Settings, get_settings
+from app.db import threads as thread_repo
 from app.db.database import Database
+from app.llm import usage as llm_usage
 from app.runtime.scheduler import Runner, scheduler_loop
 
 
@@ -37,6 +42,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = settings
         app.state.db = await Database.open(settings.db_path)
         app.state.runner = Runner(app.state.db, timeout=settings.automation_timeout_seconds)
+        await thread_repo.fail_running_turns(app.state.db, "interrupted by a restart")
+        app.state.turns = TurnManager(app.state.db, settings, app.state.runner)
+        llm_usage.configure(app.state.db, settings.llm_prices)
         scheduler = None
         if settings.scheduler_enabled:
             scheduler = asyncio.create_task(
@@ -50,7 +58,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 scheduler.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await scheduler
+            await app.state.turns.shutdown()
             await app.state.runner.shutdown()
+            llm_usage.configure(None, {})
             await app.state.db.close()
 
     app = FastAPI(title="E-ink Dashboard", lifespan=lifespan)
@@ -64,9 +74,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         screens,
         state,
         connections,
+        threads,
+        usage,
     ):
         app.include_router(module.router, prefix="/api")
-    # TODO: agents and display routers under /api, then /render, then mount the
+    # TODO: display router under /api, then /render, then mount the
     # built Angular app (frontend/dist) last.
     return app
 

@@ -1,0 +1,540 @@
+import asyncio
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.agent import turns as agent_turns
+from app.agent.loop import INTERRUPTED, close_dangling_calls, run_turn
+from app.agent.tools import BASE_TOOLS, AgentTool, ToolContext
+from app.config import ModelPrice, Settings
+from app.db import automations, connections, llm_calls, secrets, state, threads
+from app.llm import usage
+from app.llm.client import LLMResponse
+from app.llm.usage import Caller, Usage
+from app.main import create_app
+from app.models import AutomationCreate, ConnectionCreate, ThreadCreate
+from app.models.common import Model
+from app.runtime import executor
+from app.tools import base as tool_registry
+
+
+def text(content):
+    return LLMResponse(
+        items=[{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": content}]}],
+        text=content,
+    )
+
+
+def call(name, arguments, call_id="c1"):
+    return LLMResponse(
+        items=[{"type": "function_call", "call_id": call_id, "name": name, "arguments": json.dumps(arguments)}]
+    )
+
+
+class FakeLLM:
+    """Replays scripted responses and reports usage like a real provider."""
+
+    def __init__(self, *responses, usage_per_call=Usage(input_tokens=100, output_tokens=10)):
+        self.responses = list(responses)
+        self.calls = []
+        self.usage_per_call = usage_per_call
+
+    async def respond(self, *, instructions, input, tools, on_text=None):
+        self.calls.append({"instructions": instructions, "input": input, "tools": tools})
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            await usage.report("fake-model", Usage(), 1, type(response).__name__)
+            raise response
+        if response.text and on_text:
+            await on_text(response.text)
+        await usage.report("fake-model", self.usage_per_call, 1)
+        return response
+
+
+class EchoInput(Model):
+    word: str
+
+
+async def _echo(ctx, data):
+    return {"echo": data.word}
+
+
+async def _boom(ctx, data):
+    raise RuntimeError("kaput")
+
+
+ECHO = AgentTool("echo", "Echo a word.", EchoInput, _echo)
+BOOM = AgentTool("boom", "Always fails.", EchoInput, _boom)
+
+
+async def _turn(db, llm, message="hi", tools=(ECHO, BOOM), max_steps=5, thread=None):
+    thread = thread or await threads.create(db, ThreadCreate())
+    turn = await threads.start_turn(db, thread.id)
+    events = []
+
+    async def emit(event):
+        events.append(event)
+
+    await run_turn(
+        db=db,
+        llm=llm,
+        thread_id=thread.id,
+        turn_id=turn.id,
+        message=message,
+        tools=list(tools),
+        ctx=ToolContext(db=db, runner=None),
+        emit=emit,
+        max_steps=max_steps,
+    )
+    return thread, events
+
+
+async def _items(db, thread):
+    return [i.item for i in await threads.list_items(db, thread.id)]
+
+
+# --- the loop ------------------------------------------------------------------
+
+
+async def test_plain_answer(db):
+    llm = FakeLLM(text("Hello!"))
+    thread, events = await _turn(db, llm)
+
+    assert events == [{"type": "text", "delta": "Hello!"}]
+    items = await _items(db, thread)
+    assert items[0] == {"role": "user", "content": "hi"}
+    assert items[1]["type"] == "message"
+    assert llm.calls[0]["input"] == [{"role": "user", "content": "hi"}]
+    assert [t["name"] for t in llm.calls[0]["tools"]] == ["echo", "boom"]
+
+
+async def test_tool_call_result_goes_back_to_the_model(db):
+    llm = FakeLLM(call("echo", {"word": "hey"}), text("It said hey."))
+    thread, events = await _turn(db, llm)
+
+    assert [e["type"] for e in events] == ["tool_call", "tool_result", "text"]
+    assert events[1] == {"type": "tool_result", "call_id": "c1", "ok": True, "output": '{"echo": "hey"}'}
+    assert llm.calls[1]["input"][-1] == {
+        "type": "function_call_output",
+        "call_id": "c1",
+        "output": '{"echo": "hey"}',
+    }
+    assert [i.get("type", i.get("role")) for i in await _items(db, thread)] == [
+        "user",
+        "function_call",
+        "function_call_output",
+        "message",
+    ]
+
+
+async def test_tool_errors_are_returned_not_raised(db):
+    llm = FakeLLM(
+        call("echo", {"wrong": 1}, "c1"),
+        call("boom", {"word": "x"}, "c2"),
+        call("nope", {}, "c3"),
+        text("Sorry."),
+    )
+    _, events = await _turn(db, llm)
+
+    results = [e for e in events if e["type"] == "tool_result"]
+    assert [r["ok"] for r in results] == [False, False, False]
+    assert "invalid arguments" in results[0]["output"] and "word" in results[0]["output"]
+    assert results[1]["output"] == "RuntimeError: kaput"
+    assert results[2]["output"] == "no tool named 'nope'"
+
+
+async def test_step_limit_ends_with_a_message(db):
+    llm = FakeLLM(call("echo", {"word": "a"}, "c1"), call("echo", {"word": "b"}, "c2"), text("Ran out."))
+    thread, events = await _turn(db, llm, max_steps=2)
+
+    assert events[-1] == {"type": "text", "delta": "Ran out."}
+    assert llm.calls[2]["tools"] == []
+    assert "used all the steps" in llm.calls[2]["instructions"]
+    # Every call has its output, so the thread can continue.
+    assert close_dangling_calls(await _items(db, thread)) == await _items(db, thread)
+
+
+async def test_next_turn_sees_the_whole_thread(db):
+    thread, _ = await _turn(db, FakeLLM(text("First.")), message="one")
+    llm = FakeLLM(text("Second."))
+    await _turn(db, llm, message="two", thread=thread)
+
+    sent = llm.calls[0]["input"]
+    assert [i.get("role") for i in sent] == ["user", "assistant", "user"]
+    assert sent[2]["content"] == "two"
+
+
+def test_dangling_calls_get_an_output():
+    items = [
+        {"role": "user", "content": "hi"},
+        {"type": "function_call", "call_id": "a", "name": "echo", "arguments": "{}"},
+        {"type": "function_call", "call_id": "b", "name": "echo", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "b", "output": "ok"},
+    ]
+    closed = close_dangling_calls(items)
+    assert closed[2] == {"type": "function_call_output", "call_id": "a", "output": INTERRUPTED}
+    assert len(closed) == 5
+
+
+async def test_read_state_tool(db):
+    await state.write(db, "weather.today", {"temp": 61}, source="user")
+    await state.write(db, "email.latest", [], source="user")
+    read_state = next(t for t in BASE_TOOLS if t.name == "read_state")
+
+    ok, output = await read_state.call(ToolContext(db=db, runner=None), '{"prefix": "weather."}')
+
+    assert ok
+    assert [(e["key"], e["value"]) for e in json.loads(output)] == [("weather.today", {"temp": 61})]
+
+
+# --- usage ---------------------------------------------------------------------
+
+
+@pytest.fixture
+async def recorded(db):
+    prices = {"fake-model": ModelPrice(input=2.0, cached_input=0.5, output=10.0)}
+    usage.configure(db, prices)
+    yield db
+    usage.configure(None, {})
+
+
+def test_cost():
+    used = Usage(input_tokens=1_000_000, cached_input_tokens=400_000, output_tokens=100_000)
+    assert usage.cost_usd(used, ModelPrice(input=2.0, cached_input=0.5, output=10.0)) == pytest.approx(
+        0.6 * 2.0 + 0.4 * 0.5 + 0.1 * 10.0
+    )
+    assert usage.cost_usd(used, ModelPrice(input=2.0, output=10.0)) == pytest.approx(3.0)
+    assert usage.cost_usd(used, None) is None
+
+
+async def test_calls_are_recorded_with_their_caller(recorded):
+    db = recorded
+    with usage.calling_as(Caller("agent", thread_id="t1", turn_id="u1")):
+        await usage.report("fake-model", Usage(input_tokens=1000, output_tokens=100), 12)
+        await usage.report("unpriced-model", Usage(input_tokens=50, output_tokens=5), 3)
+    await usage.report("fake-model", Usage(), 5, "RateLimitError")
+
+    thread = await llm_calls.thread_totals(db, "t1")
+    assert (thread.calls, thread.input_tokens, thread.output_tokens) == (2, 1050, 105)
+    assert thread.cost_usd == pytest.approx(0.003)
+    assert thread.unpriced_calls == 1
+    assert list(await llm_calls.turn_totals(db, "t1")) == ["u1"]
+    assert await llm_calls.context_tokens(db, "t1") == 55
+
+    by_day = {d.source: d for d in await llm_calls.by_day(db, days=1)}
+    assert by_day["agent"].calls == 2 and by_day["other"].calls == 1
+    assert (await llm_calls.totals(db, days=1)).calls == 3
+
+
+async def test_a_failed_write_does_not_fail_the_call():
+    usage.configure(object(), {})  # not a database: the write raises
+    try:
+        await usage.report("fake-model", Usage(), 1)
+    finally:
+        usage.configure(None, {})
+
+
+async def test_automation_llm_calls_are_attributed(recorded, monkeypatch):
+    db = recorded
+
+    class Chatty:
+        name = "weather"
+
+        async def run(self, inputs, secrets):
+            await usage.report("fake-model", Usage(input_tokens=10, output_tokens=1), 1)
+            return {"ok": True}
+
+    monkeypatch.setattr(tool_registry, "get", lambda name: Chatty())
+
+    async def no_secrets(db, tool):
+        return {}
+
+    monkeypatch.setattr(executor, "_load_secrets", no_secrets)
+    automation = await automations.create(
+        db,
+        AutomationCreate(name="chatty", schedule={"kind": "manual"}, tool="weather", output_key="w"),
+    )
+
+    result = await executor.run_automation(db, automation)
+
+    assert result.status == "ok"
+    (row,) = await llm_calls.by_automation(db, days=1)
+    assert (row.automation_id, row.automation_name, row.calls) == (automation.id, "chatty", 1)
+    assert (await llm_calls.by_day(db, days=1))[0].source == "automation"
+
+
+# --- the API -------------------------------------------------------------------
+
+
+@pytest.fixture
+def client(tmp_path):
+    settings = Settings(
+        data_dir=tmp_path,
+        scheduler_enabled=False,
+        agent_context_nudge_tokens=200,
+        llm_prices={"fake-model": ModelPrice(input=1.0, output=1.0)},
+    )
+    with TestClient(create_app(settings)) as c:
+        yield c
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    def install(*responses):
+        llm = FakeLLM(*responses)
+        monkeypatch.setattr(agent_turns, "get_provider", lambda name, *, api_key, model: llm)
+        return llm
+
+    return install
+
+
+def _add_openai_key(client):
+    conn = client.post(
+        "/api/connections", json={"type": "api_key", "provider": "openai", "display_name": "OpenAI"}
+    ).json()
+    resp = client.put(f"/api/connections/{conn['id']}/secrets/openai_api_key", json={"value": "sk-test"})
+    assert resp.status_code < 300, resp.text
+
+
+def _events(response):
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return [
+        json.loads(line.removeprefix("data: "))
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+
+
+def test_turn_needs_an_api_key(client, fake_llm):
+    fake_llm(text("unused"))
+    thread = client.post("/api/threads", json={}).json()
+    resp = client.post(f"/api/threads/{thread['id']}/turns", json={"message": "hi"})
+    assert resp.status_code == 409
+    assert "openai_api_key" in resp.json()["detail"]
+    assert client.get(f"/api/threads/{thread['id']}").json()["turns"] == []
+
+
+def test_turn_streams_and_is_stored(client, fake_llm):
+    fake_llm(call("read_state", {}), text("Nothing on the dashboard yet."))
+    _add_openai_key(client)
+    thread = client.post("/api/threads", json={}).json()
+    assert thread["title"] == ""
+
+    events = _events(
+        client.post(f"/api/threads/{thread['id']}/turns", json={"message": "What's   on my dashboard?"})
+    )
+
+    assert [e["type"] for e in events] == [
+        "turn_started",
+        "tool_call",
+        "tool_result",
+        "text",
+        "turn_finished",
+    ]
+    finished = events[-1]
+    assert finished["status"] == "completed" and finished["error"] is None
+    assert finished["usage"]["calls"] == 2
+    assert finished["usage"]["cost_usd"] == pytest.approx(220 / 1_000_000)
+
+    detail = client.get(f"/api/threads/{thread['id']}").json()
+    assert detail["title"] == "What's on my dashboard?"
+    assert len(detail["items"]) == 4
+    assert detail["turns"][0]["status"] == "completed"
+    assert detail["turns"][0]["usage"]["input_tokens"] == 200
+    assert detail["usage"]["calls"] == 2
+    assert detail["context_tokens"] == 110
+    assert detail["suggest_new_thread"] is False
+
+    usage_summary = client.get("/api/usage").json()
+    assert usage_summary["totals"]["calls"] == 2
+    assert usage_summary["by_day"][0]["source"] == "agent"
+
+    assert client.get("/api/threads").json()[0]["id"] == thread["id"]
+    assert client.delete(f"/api/threads/{thread['id']}").status_code == 204
+    assert client.get(f"/api/threads/{thread['id']}").status_code == 404
+    # Usage outlives the thread.
+    assert client.get("/api/usage").json()["totals"]["calls"] == 2
+
+
+def test_long_thread_suggests_a_new_one(client, fake_llm):
+    llm = fake_llm(text("ok"))
+    llm.usage_per_call = Usage(input_tokens=190, output_tokens=10)
+    _add_openai_key(client)
+    thread = client.post("/api/threads", json={"title": "Chat"}).json()
+    client.post(f"/api/threads/{thread['id']}/turns", json={"message": "hi"})
+
+    detail = client.get(f"/api/threads/{thread['id']}").json()
+    assert detail["title"] == "Chat"
+    assert detail["context_tokens"] == 200 and detail["suggest_new_thread"] is True
+
+
+def test_failed_turn_is_recorded_with_a_scrubbed_error(client, fake_llm):
+    fake_llm(RuntimeError("bad key sk-test"))
+    _add_openai_key(client)
+    thread = client.post("/api/threads", json={}).json()
+
+    events = _events(client.post(f"/api/threads/{thread['id']}/turns", json={"message": "hi"}))
+
+    assert events[-1]["status"] == "failed"
+    assert events[-1]["error"] == "RuntimeError: bad key ***"
+    detail = client.get(f"/api/threads/{thread['id']}").json()
+    assert detail["turns"][0]["status"] == "failed"
+    # The user's message is kept.
+    assert detail["items"][0]["item"] == {"role": "user", "content": "hi"}
+
+
+def test_unknown_thread(client):
+    assert client.get("/api/threads/nope").status_code == 404
+    assert client.post("/api/threads/nope/turns", json={"message": "hi"}).status_code == 404
+    assert client.post("/api/threads/nope/stop").status_code == 404
+
+
+async def test_one_turn_at_a_time_and_stop(db):
+    conn = await connections.create(
+        db, ConnectionCreate(type="api_key", provider="openai", display_name="OpenAI")
+    )
+    await secrets.set(db, conn.id, "openai_api_key", "sk-test")
+    release = asyncio.Event()
+
+    class SlowLLM:
+        async def respond(self, **_):
+            await release.wait()
+            return text("done")
+
+    original = agent_turns.get_provider
+    agent_turns.get_provider = lambda name, *, api_key, model: SlowLLM()
+    try:
+        manager = agent_turns.TurnManager(db, Settings(), runner=None)
+        thread = await threads.create(db, ThreadCreate())
+        stream = await manager.start(thread.id, "hi")
+        assert (await anext(stream))["type"] == "turn_started"
+
+        with pytest.raises(agent_turns.TurnInProgress):
+            await manager.start(thread.id, "again")
+
+        assert manager.stop(thread.id)
+        finished = [e async for e in stream][-1]
+        assert (finished["type"], finished["status"]) == ("turn_finished", "cancelled")
+        assert not manager.is_running(thread.id)
+        assert (await threads.list_turns(db, thread.id))[0].status == "cancelled"
+    finally:
+        agent_turns.get_provider = original
+        await manager.shutdown()
+
+
+async def test_restart_fails_interrupted_turns(db):
+    thread = await threads.create(db, ThreadCreate())
+    await threads.start_turn(db, thread.id)
+    assert await threads.fail_running_turns(db, "interrupted by a restart") == 1
+    (turn,) = await threads.list_turns(db, thread.id)
+    assert (turn.status, turn.error) == ("failed", "interrupted by a restart")
+
+
+# --- the OpenAI provider ---------------------------------------------------------
+
+
+async def test_openai_respond_streams_and_reports_usage(recorded, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from openai.types.responses import ResponseFunctionToolCall
+
+    from app.llm import client as llm_client
+
+    final = NS(
+        output=[
+            ResponseFunctionToolCall(
+                type="function_call", id="fc_1", call_id="c1", name="read_state", arguments="{}"
+            )
+        ],
+        output_text="",
+        usage=NS(
+            input_tokens=1000,
+            input_tokens_details=NS(cached_tokens=400),
+            output_tokens=100,
+            output_tokens_details=NS(reasoning_tokens=60),
+        ),
+    )
+    sent = {}
+
+    class FakeOpenAI:
+        def __init__(self, api_key):
+            self.responses = self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def create(self, **params):
+            sent.update(params)
+
+            async def events():
+                yield NS(type="response.output_text.delta", delta="Let me ")
+                yield NS(type="response.output_text.delta", delta="check.")
+                yield NS(type="response.completed", response=final)
+
+            return events()
+
+    monkeypatch.setattr(llm_client, "AsyncOpenAI", FakeOpenAI)
+    deltas = []
+
+    async def on_text(delta):
+        deltas.append(delta)
+
+    provider = llm_client.get_provider("openai", api_key="sk-test", model="fake-model")
+    with usage.calling_as(Caller("agent", thread_id="t1", turn_id="u1")):
+        response = await provider.respond(
+            instructions="Be brief.",
+            input=[{"role": "user", "content": "hi"}],
+            tools=[BASE_TOOLS[0].spec()],
+            on_text=on_text,
+        )
+
+    assert deltas == ["Let me ", "check."]
+    assert response.items == [
+        {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "read_state", "arguments": "{}"}
+    ]
+    assert response.usage == Usage(1000, 400, 100, 60)
+    assert sent["store"] is False and sent["stream"] is True
+    assert sent["include"] == ["reasoning.encrypted_content"]
+    assert sent["tools"][0]["name"] == "read_state"
+
+    totals = await llm_calls.thread_totals(recorded, "t1")
+    assert (totals.calls, totals.cached_input_tokens, totals.reasoning_tokens) == (1, 400, 60)
+    assert totals.cost_usd == pytest.approx((600 * 2.0 + 400 * 0.5 + 100 * 10.0) / 1_000_000)
+
+
+async def test_openai_failed_response_is_an_error_and_still_recorded(recorded, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from app.llm import client as llm_client
+
+    class FakeOpenAI:
+        def __init__(self, api_key):
+            self.responses = self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def create(self, **params):
+            async def events():
+                yield NS(
+                    type="response.failed",
+                    response=NS(usage=None, error=NS(message="server overloaded")),
+                )
+
+            return events()
+
+    monkeypatch.setattr(llm_client, "AsyncOpenAI", FakeOpenAI)
+    provider = llm_client.get_provider("openai", api_key="sk-test", model="fake-model")
+
+    with pytest.raises(llm_client.LLMError, match="server overloaded"):
+        await provider.respond(instructions="x", input=[], tools=[])
+
+    by_day = await llm_calls.by_day(recorded, days=1)
+    assert by_day[0].calls == 1

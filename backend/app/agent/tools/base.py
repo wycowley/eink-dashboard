@@ -1,0 +1,60 @@
+"""What an agent tool is, and how one is called with the model's arguments."""
+
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import ValidationError
+
+from app.db.database import Database
+from app.models.common import Model
+from app.runtime.scheduler import Runner
+
+log = logging.getLogger(__name__)
+
+MAX_OUTPUT_CHARS = 50_000
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    db: Database
+    runner: Runner
+
+
+@dataclass(frozen=True)
+class AgentTool:
+    name: str
+    # Written for the model.
+    description: str
+    input_model: type[Model]
+    # Returns any JSON-serializable value.
+    handler: Callable[[ToolContext, Any], Awaitable[Any]]
+
+    def spec(self) -> dict[str, Any]:
+        """A Responses API function tool."""
+        return {
+            "type": "function",
+            "name": self.name,
+            "description": self.description,
+            "parameters": self.input_model.model_json_schema(),
+            "strict": False,
+        }
+
+    async def call(self, ctx: ToolContext, arguments: str) -> tuple[bool, str]:
+        """Returns (ok, output). Never raises: errors go back to the model as text."""
+        try:
+            data = self.input_model.model_validate_json(arguments or "{}")
+        except ValidationError as exc:
+            errors = exc.errors(include_url=False, include_context=False, include_input=False)
+            return False, f"invalid arguments: {json.dumps(errors)}"
+        try:
+            result = await self.handler(ctx, data)
+        except Exception as exc:
+            log.exception("agent tool %s failed", self.name)
+            return False, f"{type(exc).__name__}: {exc}"
+        output = result if isinstance(result, str) else json.dumps(result, default=str)
+        if len(output) > MAX_OUTPUT_CHARS:
+            output = output[:MAX_OUTPUT_CHARS] + "\n[truncated]"
+        return True, output

@@ -1,0 +1,91 @@
+"""Agent threads. A turn's reply streams back as server-sent events."""
+
+import json
+from collections.abc import AsyncGenerator
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import StreamingResponse
+
+from app.agent.turns import LLMNotConfigured, TurnInProgress
+from app.db import llm_calls, threads
+from app.models import Thread, ThreadCreate, ThreadDetail, TurnCreate
+
+from .deps import DB, AppSettings, Turns
+from .errors import found
+
+router = APIRouter(prefix="/threads", tags=["threads"])
+
+
+@router.get("")
+async def list_threads(db: DB) -> list[Thread]:
+    """Most recently active first."""
+    return await threads.list_all(db)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_thread(db: DB, data: ThreadCreate) -> Thread:
+    return await threads.create(db, data)
+
+
+@router.get("/{thread_id}")
+async def get_thread(db: DB, settings: AppSettings, thread_id: str) -> ThreadDetail:
+    thread = found(await threads.get(db, thread_id), "thread", thread_id)
+    turn_usage = await llm_calls.turn_totals(db, thread_id)
+    turns = [
+        t.model_copy(update={"usage": turn_usage[t.id]}) if t.id in turn_usage else t
+        for t in await threads.list_turns(db, thread_id)
+    ]
+    context_tokens = await llm_calls.context_tokens(db, thread_id)
+    return ThreadDetail(
+        **thread.model_dump(),
+        turns=turns,
+        items=await threads.list_items(db, thread_id),
+        usage=await llm_calls.thread_totals(db, thread_id),
+        context_tokens=context_tokens,
+        suggest_new_thread=context_tokens >= settings.agent_context_nudge_tokens,
+    )
+
+
+@router.delete("/{thread_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_thread(db: DB, turns: Turns, thread_id: str) -> None:
+    if turns.is_running(thread_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "this thread has a turn in progress")
+    found(await threads.delete(db, thread_id), "thread", thread_id)
+
+
+def _sse(event: dict[str, Any]) -> str:
+    return f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+
+
+@router.post("/{thread_id}/turns")
+async def create_turn(db: DB, turns: Turns, thread_id: str, data: TurnCreate) -> StreamingResponse:
+    """Send a message. Streams `text/event-stream` events until the turn ends:
+    `turn_started`, `text` (delta), `tool_call`, `tool_result`, `turn_finished`
+    (status, error, usage). The turn keeps running if the client disconnects."""
+    found(await threads.get(db, thread_id), "thread", thread_id)
+    try:
+        events = await turns.start(thread_id, data.message)
+    except TurnInProgress:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "this thread already has a turn in progress"
+        ) from None
+    except LLMNotConfigured as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+
+    async def body() -> AsyncGenerator[str, None]:
+        async for event in events:
+            yield _sse(event)
+
+    return StreamingResponse(
+        body(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/{thread_id}/stop", status_code=status.HTTP_204_NO_CONTENT)
+async def stop_turn(db: DB, turns: Turns, thread_id: str) -> None:
+    """Stop the turn in progress, if there is one."""
+    found(await threads.get(db, thread_id), "thread", thread_id)
+    turns.stop(thread_id)

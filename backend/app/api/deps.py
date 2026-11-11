@@ -2,6 +2,8 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from app.agent.turns import TurnManager
+from app.config import Settings
 from app.db.database import Database
 from app.runtime.scheduler import Runner
 
@@ -18,3 +20,17 @@ def get_runner(request: Request) -> Runner:
 
 
 AutomationRunner = Annotated[Runner, Depends(get_runner)]
+
+
+def get_turns(request: Request) -> TurnManager:
+    return request.app.state.turns
+
+
+Turns = Annotated[TurnManager, Depends(get_turns)]
+
+
+def get_app_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+AppSettings = Annotated[Settings, Depends(get_app_settings)]

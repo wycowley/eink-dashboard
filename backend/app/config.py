@@ -3,10 +3,19 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PANEL_WIDTH = 800
 PANEL_HEIGHT = 480
+
+
+class ModelPrice(BaseModel):
+    """USD per million tokens. `cached_input` defaults to the `input` price."""
+
+    input: float
+    cached_input: float | None = None
+    output: float
 
 
 class Settings(BaseSettings):
@@ -22,7 +31,17 @@ class Settings(BaseSettings):
     automation_timeout_seconds: float = 60.0
 
     llm_provider: str = "openai"
-    llm_model: str = "gpt-5.6-luna"
+    llm_model: str = "gpt-6-luna"
+    # By model name. Calls to a model that isn't listed are recorded without a cost.
+    # Override with EINK_LLM_PRICES='{"<model>": {"input": 0.1, "cached_input": 0.01, "output": 0.5}}'
+    llm_prices: dict[str, ModelPrice] = {
+        "gpt-6-luna": ModelPrice(input=0.10, cached_input=0.01, output=0.50)
+    }
+
+    # Model calls per agent turn before it must wrap up.
+    agent_max_steps: int = 15
+    # Context size at which the web app suggests starting a new thread.
+    agent_context_nudge_tokens: int = 100_000
 
     @property
     def db_path(self) -> Path:

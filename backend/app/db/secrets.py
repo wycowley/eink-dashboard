@@ -29,6 +29,14 @@ async def get_for_connection(db: Database, connection_id: str) -> dict[str, str]
     return {r["name"]: r["value"] for r in rows}
 
 
+async def find(db: Database, name: str) -> str | None:
+    """The most recently set secret called `name`, on any connection."""
+    row = await db.fetchone(
+        "SELECT value FROM secrets WHERE name = ? ORDER BY updated_at DESC LIMIT 1", (name,)
+    )
+    return row["value"] if row else None
+
+
 async def delete(db: Database, connection_id: str, name: str) -> bool:
     return (
         await db.execute(

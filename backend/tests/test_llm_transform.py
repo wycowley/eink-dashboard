@@ -49,7 +49,7 @@ async def test_transform_sends_prompt_and_data(db, fake_llm):
     )
 
     assert out == {"text": "Two new emails."}
-    assert (llm.provider, llm.api_key, llm.model) == ("openai", "sk-test", "gpt-5.6-luna")
+    assert (llm.provider, llm.api_key, llm.model) == ("openai", "sk-test", "gpt-6-luna")
     assert "Task: Summarize." in llm.calls[0]["instructions"]
     assert "at most" not in llm.calls[0]["instructions"]
     assert len(llm.calls[0]["messages"]) == 1

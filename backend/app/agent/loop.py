@@ -1,0 +1,90 @@
+"""One agent turn: call the model, run the tools it asks for, repeat until it answers."""
+
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from app.db import threads
+from app.db.database import Database
+from app.llm.client import LLMProvider
+
+from .prompt import INSTRUCTIONS, STEP_LIMIT
+from .tools import AgentTool, ToolContext
+
+# Receives the events streamed to the web app.
+Emit = Callable[[dict[str, Any]], Awaitable[None]]
+
+INTERRUPTED = "This tool call was interrupted before it finished."
+
+
+def _function_calls(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [i for i in items if i.get("type") == "function_call"]
+
+
+def close_dangling_calls(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give every function call an output; the API rejects a history without one."""
+    answered = {i["call_id"] for i in items if i.get("type") == "function_call_output"}
+    closed = []
+    for item in items:
+        closed.append(item)
+        if item.get("type") == "function_call" and item["call_id"] not in answered:
+            closed.append(
+                {"type": "function_call_output", "call_id": item["call_id"], "output": INTERRUPTED}
+            )
+    return closed
+
+
+async def run_turn(
+    *,
+    db: Database,
+    llm: LLMProvider,
+    thread_id: str,
+    turn_id: str,
+    message: str,
+    tools: list[AgentTool],
+    ctx: ToolContext,
+    emit: Emit,
+    max_steps: int,
+) -> None:
+    """Every item is saved as it happens, so a failed turn keeps what it did."""
+    by_name = {tool.name: tool for tool in tools}
+    specs = [tool.spec() for tool in tools]
+
+    history = close_dangling_calls([i.item for i in await threads.list_items(db, thread_id)])
+
+    async def add(items: list[dict[str, Any]]) -> None:
+        await threads.add_items(db, thread_id, turn_id, items)
+        history.extend(items)
+
+    async def on_text(delta: str) -> None:
+        await emit({"type": "text", "delta": delta})
+
+    await add([{"role": "user", "content": message}])
+
+    for _ in range(max_steps):
+        response = await llm.respond(
+            instructions=INSTRUCTIONS, input=list(history), tools=specs, on_text=on_text
+        )
+        await add(response.items)
+        calls = _function_calls(response.items)
+        if not calls:
+            return
+
+        outputs = []
+        for call in calls:
+            name, call_id = call["name"], call["call_id"]
+            await emit(
+                {"type": "tool_call", "call_id": call_id, "name": name, "arguments": call["arguments"]}
+            )
+            tool = by_name.get(name)
+            if tool is None:
+                ok, output = False, f"no tool named {name!r}"
+            else:
+                ok, output = await tool.call(ctx, call["arguments"])
+            outputs.append({"type": "function_call_output", "call_id": call_id, "output": output})
+            await emit({"type": "tool_result", "call_id": call_id, "ok": ok, "output": output})
+        await add(outputs)
+
+    response = await llm.respond(
+        instructions=INSTRUCTIONS + STEP_LIMIT, input=list(history), tools=[], on_text=on_text
+    )
+    await add(response.items)

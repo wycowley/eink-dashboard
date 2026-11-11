@@ -13,16 +13,20 @@ from .namespace import Namespace, NamespaceCreate
 from .placement import Placement, PlacementCreate, PlacementUpdate
 from .screen import Screen, ScreenCreate, ScreenRules, ScreenUpdate
 from .state import StateCondition, StateEntry
+from .thread import Thread, ThreadCreate, ThreadDetail, ThreadItem, Turn, TurnCreate, TurnStatus
 from .tool import BuiltinToolConfig, HttpToolConfig, Tool, ToolCreate, ToolKind
+from .usage import AutomationUsage, DayUsage, UsageSummary, UsageTotals
 from .widget import Widget, WidgetCreate
 
 __all__ = [
     "Automation",
     "AutomationCreate",
+    "AutomationUsage",
     "BuiltinToolConfig",
     "Connection",
     "ConnectionCreate",
     "ConnectionStatus",
+    "DayUsage",
     "HttpToolConfig",
     "IntervalSchedule",
     "ManualSchedule",
@@ -39,9 +43,18 @@ __all__ = [
     "ScreenUpdate",
     "StateCondition",
     "StateEntry",
+    "Thread",
+    "ThreadCreate",
+    "ThreadDetail",
+    "ThreadItem",
     "Tool",
     "ToolCreate",
     "ToolKind",
+    "Turn",
+    "TurnCreate",
+    "TurnStatus",
+    "UsageSummary",
+    "UsageTotals",
     "Widget",
     "WidgetCreate",
 ]

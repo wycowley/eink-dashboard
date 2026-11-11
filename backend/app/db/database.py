@@ -94,8 +94,9 @@ class Database:
         async with self._write_lock:
             self._tx_task = asyncio.current_task()
             try:
-                await self._writer.execute("BEGIN")
                 try:
+                    # Inside the try: a task cancelled here has still begun a transaction.
+                    await self._writer.execute("BEGIN")
                     yield self._writer
                 except BaseException:
                     await self._writer.rollback()

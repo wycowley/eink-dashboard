@@ -7,6 +7,7 @@ from typing import Any
 
 from app.db import automations, secrets, state, tools
 from app.db.database import Database
+from app.llm.usage import Caller, calling_as
 from app.models import Automation, Tool
 from app.models.automation import RunStatus, state_ref
 from app.tools import base  # importing registers the builtins
@@ -101,7 +102,8 @@ async def run_automation(
     status: RunStatus = "ok"
     changed = False
     try:
-        changed = await asyncio.wait_for(_run(db, automation), timeout)
+        with calling_as(Caller("automation", automation_id=automation.id)):
+            changed = await asyncio.wait_for(_run(db, automation), timeout)
     except TimeoutError:
         status, error = "timeout", f"timed out after {timeout:g}s"
     except ToolError as exc:

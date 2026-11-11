@@ -1,0 +1,164 @@
+"""Starts agent turns as background tasks and streams their events.
+
+A turn keeps running if the browser disconnects; its items are in the thread.
+"""
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncGenerator
+from typing import Any
+
+from app.config import Settings
+from app.db import llm_calls, secrets, threads
+from app.db.database import Database
+from app.llm.client import API_KEY_SECRETS, LLMProvider, get_provider
+from app.llm.usage import Caller, calling_as
+from app.models import Turn
+from app.runtime.scheduler import Runner
+
+from .loop import run_turn
+from .tools import BASE_TOOLS, ToolContext
+
+log = logging.getLogger(__name__)
+
+TITLE_CHARS = 60
+
+
+class TurnInProgress(Exception):
+    pass
+
+
+class LLMNotConfigured(Exception):
+    pass
+
+
+def _title(message: str) -> str:
+    text = " ".join(message.split())
+    return text if len(text) <= TITLE_CHARS else text[: TITLE_CHARS - 1] + "…"
+
+
+class TurnManager:
+    def __init__(self, db: Database, settings: Settings, runner: Runner):
+        self._db = db
+        self._settings = settings
+        self._ctx = ToolContext(db=db, runner=runner)
+        # By thread id: one turn at a time per thread.
+        self._tasks: dict[str, asyncio.Task] = {}
+
+    def is_running(self, thread_id: str) -> bool:
+        return thread_id in self._tasks
+
+    async def start(self, thread_id: str, message: str) -> AsyncGenerator[dict[str, Any], None]:
+        """Returns the turn's event stream. Raises before anything is started."""
+        provider = self._settings.llm_provider
+        secret_name = API_KEY_SECRETS[provider]
+        api_key = await secrets.find(self._db, secret_name)
+        if api_key is None:
+            raise LLMNotConfigured(
+                f"no {provider} API key yet: add a connection with the secret {secret_name!r}"
+            )
+        llm = get_provider(provider, api_key=api_key, model=self._settings.llm_model)
+
+        # No awaits between this check and registering the task.
+        if self.is_running(thread_id):
+            raise TurnInProgress(thread_id)
+        events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        task = asyncio.create_task(self._run(thread_id, message, llm, api_key, events))
+        self._tasks[thread_id] = task
+        task.add_done_callback(lambda done: self._release(thread_id, done))
+        return self._stream(events)
+
+    def _release(self, thread_id: str, task: asyncio.Task) -> None:
+        if self._tasks.get(thread_id) is task:
+            del self._tasks[thread_id]
+
+    @staticmethod
+    async def _stream(
+        events: asyncio.Queue[dict[str, Any] | None],
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        while (event := await events.get()) is not None:
+            yield event
+
+    async def _run(
+        self,
+        thread_id: str,
+        message: str,
+        llm: LLMProvider,
+        api_key: str,
+        events: asyncio.Queue[dict[str, Any] | None],
+    ) -> None:
+        try:
+            thread = await threads.get(self._db, thread_id)
+            if not thread.title:
+                await threads.set_title(self._db, thread_id, _title(message))
+            turn = await threads.start_turn(self._db, thread_id)
+        except BaseException:
+            await events.put(None)
+            raise
+        await events.put({"type": "turn_started", "turn_id": turn.id})
+
+        status, error = "completed", None
+        try:
+            with calling_as(Caller("agent", thread_id=turn.thread_id, turn_id=turn.id)):
+                await run_turn(
+                    db=self._db,
+                    llm=llm,
+                    thread_id=turn.thread_id,
+                    turn_id=turn.id,
+                    message=message,
+                    tools=BASE_TOOLS,
+                    ctx=self._ctx,
+                    emit=events.put,
+                    max_steps=self._settings.agent_max_steps,
+                )
+        except asyncio.CancelledError:
+            status, error = "cancelled", "stopped"
+        except Exception as exc:
+            log.exception("agent turn %s failed", turn.id)
+            status = "failed"
+            error = f"{type(exc).__name__}: {exc}".replace(api_key, "***")
+
+        # Shielded so a cancelled turn is still closed out.
+        await asyncio.shield(self._finish(turn, status, error, events, asyncio.current_task()))
+
+    async def _finish(
+        self,
+        turn: Turn,
+        status: str,
+        error: str | None,
+        events: asyncio.Queue[dict[str, Any] | None],
+        task: asyncio.Task,
+    ) -> None:
+        try:
+            await threads.finish_turn(self._db, turn.id, status, error=error)
+            usage = (await llm_calls.turn_totals(self._db, turn.thread_id)).get(turn.id)
+            # Before the event, so the client can send the next message right away.
+            self._release(turn.thread_id, task)
+            await events.put(
+                {
+                    "type": "turn_finished",
+                    "turn_id": turn.id,
+                    "status": status,
+                    "error": error,
+                    "usage": usage.model_dump() if usage else None,
+                }
+            )
+        finally:
+            await events.put(None)
+
+    def stop(self, thread_id: str) -> bool:
+        """Cancel the thread's running turn, if any."""
+        task = self._tasks.get(thread_id)
+        if task is None:
+            return False
+        task.cancel()
+        return True
+
+    async def shutdown(self) -> None:
+        tasks = list(self._tasks.values())
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task

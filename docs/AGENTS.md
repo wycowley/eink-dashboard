@@ -1,0 +1,212 @@
+# Agents
+
+Design for the conversational agent. Status: **step 1 of the [build order](#build-order) is built** (the loop, threads, streaming and usage recording, with one read-only tool). Skills, builder tools, user tools and undo are not.
+
+## Summary
+
+- **One agent loop**, not one agent per job. A request like "show my next train" crosses tools, automations, widgets and placements, and the user shouldn't have to pick an agent.
+- **Skills** are loaded on demand: a guide (prompt text) plus a group of tools.
+- **Agent tools and API routes share one operations layer.** The logic lives once in `ops/`; routers and agent tools are both thin wrappers over it.
+- **Every change is journaled and reversible** per turn.
+- **Threads are stored in SQLite** and can be reopened or replayed.
+- **Every LLM call is recorded** with tokens and cost.
+
+`llm_transform` (runtime step inside automations) and the judge are not part of the agent. They are single calls with no conversation.
+
+## What the user can ask for
+
+| Request                                                                      | Skill                              |
+| ---------------------------------------------------------------------------- | ---------------------------------- |
+| Add an API as a tool, enter a key, sign in with OAuth, connect an MCP server | `integrations`                     |
+| Create or edit automations                                                   | `automations`                      |
+| Create or edit widgets; change where, when and how they are placed           | `layout`                           |
+| Put an answer straight on the display                                        | none: `show_on_display` is always available |
+| Use connected tools directly ("what's on my calendar tomorrow?")             | none: user tools via `tool_search` |
+
+The agent creates `http` tools only. Builtins stay Python in source control. **Later** the agent will also write `code` tools (arbitrary Python run in the sandbox); that is out of scope now, but nothing here should assume tools are declarative.
+
+## The loop
+
+```
+user message
+  → build request: base prompt + loaded skill guides + thread history + tools
+  → model responds
+  → run each tool call, append results          ┐ repeat until no tool calls
+  → model responds                              ┘ or the step cap is hit
+  → final text; turn closes with its change list and usage
+```
+
+- `llm/client.py` gains a second method next to `complete()`: input items and tools in, output items and usage out.
+- A turn has a step cap. Hitting it ends the turn with a message, not an error.
+- The loop streams to the web app over SSE: text, tool activity, UI actions, and the final change list and usage.
+
+## Tools the agent sees
+
+Two sets. Keep them separate in code.
+
+### User tools
+
+Everything in the tool registry (weather, calendar, MCP tools). Sent as Responses API `namespace` entries with `defer_loading: true` plus hosted `tool_search`, as already planned in [BACKEND.md](BACKEND.md#tools). The loop runs them through the registry and injects secrets; the model never sees secret values.
+
+Tools with side effects (send an email, create an event) carry a flag. The loop pauses and asks the user to confirm before running one.
+
+### Builder tools: wrappers over the operations layer
+
+The agent and the web app must not have two copies of the logic (validation, the trigger cycle check, starting `on_change` automations). That logic moves out of the routers into `ops/`: plain async functions that take the db, the runner and the `models/` types.
+
+```
+api/ routers ──┐
+               ├──▶ ops/ ──▶ db/, runtime/, tools/, display/
+agent tools  ──┘
+```
+
+- **Routers** stay REST-shaped for the web app: parse the request, call an op, map errors to status codes.
+- **Agent tools** are declared by hand in `agent/tools/`, a few lines each: a name, a description written for the model, a Pydantic input model, and a call into `ops/`. They reuse `models/` types where the shape fits.
+- **Errors** from `ops/` are returned to the model as the tool result, so it can fix its own mistakes.
+- **No tool** reads or writes secret values.
+
+We don't generate tools from the routes. REST shapes are poor tool shapes (full-replace `PUT`s, many small calls per task), and translating OpenAPI schemas into tool schemas is fragile.
+
+Agent tools are shaped for tasks instead. Where the API shape doesn't fit, the agent gets its own, built from the same ops:
+
+| Agent tool | Why it differs from the API |
+| --- | --- |
+| `update_automation(id, changes)` | Partial update; the API's `PUT` is a full replace |
+| `edit_widget_template(id, old, new)` | Find-and-replace, so a small tweak doesn't re-emit the whole template |
+| `add_widget_to_screen(...)` | Creates the widget and its placement in one call |
+| `show_on_display(content, duration)` | A state write with an expiry (see below) |
+
+A few tools aren't data operations at all:
+
+| Tool                               | What it does                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| `load_skill(name)`                 | Returns the skill's guide and adds its tools to the next request                      |
+| `request_secret(connection, name)` | UI action: the web app shows a secure input. The model gets back "set" or "cancelled" |
+| `start_oauth(provider)`            | UI action: sign-in button. The model gets back the connection status                  |
+| `preview_screen(screen_id)`        | Returns the rendered 800×480 screenshot as an image so the model can check its layout |
+
+## Skills
+
+A skill is a markdown guide plus a list of agent tools, both in `agent/skills/`. The base prompt lists each skill in one line; the model calls `load_skill` when it needs one.
+
+Editing tools are locked behind their skill, so the model can't edit before it has read the guide.
+
+- **Always available:** `load_skill`, `tool_search` (user tools), `show_on_display`, and read-only tools: list and get for tools, automations, widgets, screens and state.
+- **On `load_skill`:** the guide comes back as the tool result, so it stays in the thread history. The loop records the skill on the thread and adds its tools to every later request.
+- **Loaded skills stay loaded** for the rest of the thread and are restored when it is reopened.
+- Builder tools don't use `tool_search`: it can surface one tool by keyword without its guide.
+
+| Skill          | Guide covers                                                                            | Tools cover                                                  |
+| -------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `integrations` | HTTP tool definition, namespaces, secret naming, OAuth and MCP setup steps              | tools, namespaces, connections (no secret values), tool test |
+| `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | automations, run now, state (read)                           |
+| `layout`       | 800×480 monochrome design rules, template rules, grid, conditions                       | widgets, screens, placements, state (read), `preview_screen` |
+
+The web app can preload a skill and a focus object. "Edit with AI" on a widget starts a thread with `layout` loaded and that widget in context. It is the same agent.
+
+### Showing content on the display
+
+Screens only read state, and that still holds. `show_on_display` writes `agent.answer` (content plus an expiry) to dashboard state. A conditional takeover screen renders it while it is unexpired.
+
+This path should be as fast as possible:
+
+- It is not a skill. The tool is always available and its few lines of guidance are in the base prompt, so there is no `load_skill` round trip.
+- It counts as a user action: the panel refreshes immediately, outside the once-a-minute limit.
+- The takeover screen is a fixed built-in template, so the model sends only the content, never a layout.
+
+## Secrets
+
+Unchanged from [AUTHENTICATION.md](AUTHENTICATION.md): secret values never enter prompts, tool arguments, tool results or stored threads. The agent can see secret _names_ and connection status, and can ask the user for a value through a UI action.
+
+## Reversibility
+
+Agent edits apply immediately. Failed attempts must not pile up, so every turn can be undone.
+
+- Mutating ops take an optional journal. The agent passes its turn's journal; the API passes none. Each entry records the entity, its id, the value before and the value after.
+- A turn ends with its **change list** in the chat (created / changed / deleted) and an **Undo** button.
+- Undo walks the journal backwards: delete what was created, restore what was changed or deleted. Restores keep the original id.
+- Undoing a created automation also removes the state key it wrote.
+- If an item was edited by hand after the turn, undo skips it and says so.
+- The agent can undo its own turn's changes when an attempt fails, before trying again.
+- Not reversible: side effects of user tools (a sent email). Those need confirmation up front.
+
+## Threads
+
+Separate threads per task; each keeps its own context.
+
+```
+threads        id, title, created_at, updated_at
+turns          id, thread_id, status, error, started_at, finished_at
+thread_items   id, thread_id, turn_id, item (JSON, as sent to / received from the model), created_at
+
+planned:
+threads.focus  optional preloaded skill + object
+agent_changes  id, turn_id, seq, entity, entity_id, before (JSON), after (JSON), undone_at
+```
+
+- A turn runs as a background task, one at a time per thread. It keeps running if the browser disconnects, and can be stopped.
+- Turn status is `running`, `completed`, `failed` or `cancelled`. Turns still `running` at startup are marked failed.
+- A thread with no title takes its first message as the title.
+
+Items are stored verbatim, so a thread can be reopened, continued, or replayed for debugging. Requests use `store=False`; the Pi's copy is the only copy.
+
+Threads are not compacted. When a thread's context passes 100,000 tokens, the web app nudges the user to start a new thread.
+
+## Usage and cost
+
+Every provider call is recorded, from the agent and from automations alike. `llm_transform` on a short interval is the likeliest silent cost.
+
+```
+llm_calls   id, at, source (agent | automation | other), thread_id, turn_id, automation_id,
+            model, input_tokens, cached_input_tokens, output_tokens, reasoning_tokens,
+            duration_ms, cost_usd, error
+```
+
+- Recorded in one place: `llm/client.py` reports every call to `llm/usage.py`, which writes the row. `main.py` gives it the database and price table at startup. The agent loop and the automation executor set who is calling.
+- `cost_usd` is computed when the row is written, from a per-model price table in config (`EINK_LLM_PRICES`). It ships with `gpt-6-luna` at $0.10 input, $0.01 cached input and $0.50 output per million tokens. A call to a model with no price is recorded with tokens but no cost, and counted as unpriced.
+- Usage rows have no foreign keys, so they outlive the thread or automation they came from.
+- `other` is any call outside a turn or automation run, such as testing a tool by hand.
+
+Where the user sees it:
+
+- **Chat:** tokens and cost per turn and per thread (`GET /api/threads/{id}`, and the `turn_finished` event).
+- **Usage page:** totals by day, by source, and by automation (`GET /api/usage`). Planned: a projected daily cost for interval automations.
+- **Budget (planned):** an optional daily cap. When reached, LLM automations pause and the agent says why it can't run.
+
+## Code layout
+
+```
+app/ops/         # shared logic behind routers and agent tools, one module per entity
+  journal.py     # change list and undo
+app/agent/
+  loop.py        # one turn: model call, tool calls, repeat
+  turns.py       # runs turns as background tasks, streams their events
+  prompt.py      # base instructions
+  tools/         # agent tool declarations, grouped by skill
+  skills/        # one guide (.md) + tool list per skill
+app/llm/
+  client.py      # complete() and respond() (tool calling, streaming); reports usage
+  usage.py       # caller tagging, writes llm_calls rows, cost
+app/api/
+  threads.py     # threads, turns (SSE), stop; later undo
+  usage.py
+```
+
+`ops/` and `agent/skills/` don't exist yet.
+
+`ops/` may import `runtime/`, `tools/`, `display/`, `auth/`, `db/` and `models/`. `agent/` may import `ops/` and `llm/` as well. Only `api/` and `main.py` import `agent/`. Neither `ops/` nor `agent/` imports `api/`.
+
+## Build order
+
+1. Tool-calling client, usage recording, threads, the loop, SSE. **Done.**
+2. User tools via `tool_search` (the personal-agent case; the registry already exists).
+3. Move router logic into `ops/` (automations first), with the journal and undo.
+4. `automations` skill.
+5. `layout` skill and `preview_screen`.
+6. `show_on_display` and the takeover screen.
+7. `integrations` skill (needs the HTTP executor and `auth/`).
+
+## Not now
+
+- **Judge:** not being built yet. When it is, it runs only on request, never automatically after `preview_screen`.
+- **Code tools:** the agent writing sandboxed Python tools.
