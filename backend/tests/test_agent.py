@@ -7,8 +7,9 @@ from fastapi.testclient import TestClient
 from app.agent import turns as agent_turns
 from app.agent.loop import INTERRUPTED, close_dangling_calls, run_turn
 from app.agent.tools import BASE_TOOLS, AgentTool, ToolContext
+from app.agent.user_tools import load_user_tools
 from app.config import ModelPrice, Settings
-from app.db import automations, connections, llm_calls, secrets, state, threads
+from app.db import automations, connections, llm_calls, secrets, state, threads, tools
 from app.llm import usage
 from app.llm.client import LLMResponse
 from app.llm.usage import Caller, Usage
@@ -186,6 +187,130 @@ async def test_read_state_tool(db):
 
     assert ok
     assert [(e["key"], e["value"]) for e in json.loads(output)] == [("weather.today", {"temp": 61})]
+
+
+# --- user tools ----------------------------------------------------------------
+
+
+class FakeWeather:
+    name = "weather"
+
+    def __init__(self):
+        self.calls = []
+
+    async def run(self, inputs, secrets):
+        self.calls.append((inputs, secrets))
+        if inputs.get("location") == "Nowhere":
+            raise RuntimeError(f"city not found (key {secrets['weather_api_key']})")
+        return {"temperature": 61, "location_name": inputs["location"]}
+
+
+@pytest.fixture
+async def weather(db, monkeypatch):
+    fake = FakeWeather()
+    monkeypatch.setattr(tool_registry, "get", lambda name: fake if name == "weather" else None)
+    conn = await connections.create(
+        db, ConnectionCreate(type="api_key", provider="openweather", display_name="Weather")
+    )
+    await secrets.set(db, conn.id, "weather_api_key", "wx-secret")
+    await tools.set_connection(db, "weather", conn.id)
+    return fake
+
+
+async def test_user_tools_are_deferred_namespaces_with_tool_search(db):
+    user_tools = await load_user_tools(db, timeout=5)
+
+    assert [s["type"] for s in user_tools.definitions] == ["namespace", "tool_search"]
+    namespace = user_tools.definitions[0]
+    assert namespace["name"] == "weather" and namespace["description"]
+    (function,) = namespace["tools"]
+    assert function["name"] == "weather" and function["defer_loading"] is True
+    assert "location" in function["parameters"]["properties"]
+    # The agent is already an LLM.
+    assert not user_tools.has("llm_transform")
+
+
+async def test_no_tool_search_without_user_tools(db):
+    await db.execute("DELETE FROM tools")
+    assert (await load_user_tools(db, timeout=5)).definitions == []
+
+
+async def test_agent_calls_a_user_tool_with_its_secrets(db, weather):
+    user_call = call("weather", {"location": "Provo"})
+    user_call.items[0]["namespace"] = "weather"
+    llm = FakeLLM(user_call, text("61 degrees in Provo."))
+    thread = await threads.create(db, ThreadCreate())
+    turn = await threads.start_turn(db, thread.id)
+    events = []
+
+    async def emit(event):
+        events.append(event)
+
+    await run_turn(
+        db=db,
+        llm=llm,
+        thread_id=thread.id,
+        turn_id=turn.id,
+        message="weather?",
+        tools=[ECHO],
+        ctx=ToolContext(db=db, runner=None),
+        emit=emit,
+        max_steps=5,
+        user_tools=await load_user_tools(db, timeout=5),
+    )
+
+    assert [t["type"] for t in llm.calls[0]["tools"]] == ["function", "namespace", "tool_search"]
+    assert weather.calls == [({"location": "Provo"}, {"weather_api_key": "wx-secret"})]
+    result = next(e for e in events if e["type"] == "tool_result")
+    assert result["ok"] and json.loads(result["output"])["temperature"] == 61
+    assert "wx-secret" not in json.dumps(await _items(db, thread))
+
+
+async def test_user_tool_errors_are_scrubbed(db, weather):
+    user_tools = await load_user_tools(db, timeout=5)
+
+    ok, output = await user_tools.call("weather", '{"location": "Nowhere"}')
+    assert not ok and "city not found" in output and "wx-secret" not in output
+
+    assert await user_tools.call("weather", "not json") == (False, "invalid arguments: not valid JSON")
+    assert await user_tools.call("weather", "[1]") == (
+        False,
+        "invalid arguments: expected a JSON object",
+    )
+
+
+async def test_user_tool_without_a_connection_explains_itself(db):
+    user_tools = await load_user_tools(db, timeout=5)
+    ok, output = await user_tools.call("weather", '{"location": "Provo"}')
+    assert not ok and "no connection" in output
+
+
+async def test_user_tool_times_out(db, weather, monkeypatch):
+    async def slow(inputs, secrets):
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(weather, "run", slow)
+    user_tools = await load_user_tools(db, timeout=0.01)
+    assert await user_tools.call("weather", '{"location": "Provo"}') == (False, "timed out after 0.01s")
+
+
+async def test_agent_tool_wins_over_a_user_tool_of_the_same_name(db, weather):
+    shadow = AgentTool("weather", "Agent's own.", EchoInput, _echo)
+    llm = FakeLLM(call("weather", {"word": "mine"}), text("ok"))
+    thread = await threads.create(db, ThreadCreate())
+    turn = await threads.start_turn(db, thread.id)
+
+    async def emit(event):
+        pass
+
+    await run_turn(
+        db=db, llm=llm, thread_id=thread.id, turn_id=turn.id, message="x", tools=[shadow],
+        ctx=ToolContext(db=db, runner=None), emit=emit, max_steps=5,
+        user_tools=await load_user_tools(db, timeout=5),
+    )
+
+    assert weather.calls == []
+    assert llm.calls[1]["input"][-1]["output"] == '{"echo": "mine"}'
 
 
 # --- usage ---------------------------------------------------------------------
@@ -488,7 +613,7 @@ async def test_openai_respond_streams_and_reports_usage(recorded, monkeypatch):
         response = await provider.respond(
             instructions="Be brief.",
             input=[{"role": "user", "content": "hi"}],
-            tools=[BASE_TOOLS[0].spec()],
+            tools=[BASE_TOOLS[0].definition()],
             on_text=on_text,
         )
 

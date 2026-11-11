@@ -19,6 +19,7 @@ from app.runtime.scheduler import Runner
 
 from .loop import run_turn
 from .tools import BASE_TOOLS, ToolContext
+from .user_tools import load_user_tools
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +101,9 @@ class TurnManager:
 
         status, error = "completed", None
         try:
+            user_tools = await load_user_tools(
+                self._db, timeout=self._settings.automation_timeout_seconds
+            )
             with calling_as(Caller("agent", thread_id=turn.thread_id, turn_id=turn.id)):
                 await run_turn(
                     db=self._db,
@@ -111,6 +115,7 @@ class TurnManager:
                     ctx=self._ctx,
                     emit=events.put,
                     max_steps=self._settings.agent_max_steps,
+                    user_tools=user_tools,
                 )
         except asyncio.CancelledError:
             status, error = "cancelled", "stopped"

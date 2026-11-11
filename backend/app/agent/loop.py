@@ -9,6 +9,7 @@ from app.llm.client import LLMProvider
 
 from .prompt import INSTRUCTIONS, STEP_LIMIT
 from .tools import AgentTool, ToolContext
+from .user_tools import UserTools
 
 # Receives the events streamed to the web app.
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -44,10 +45,14 @@ async def run_turn(
     ctx: ToolContext,
     emit: Emit,
     max_steps: int,
+    user_tools: UserTools | None = None,
 ) -> None:
     """Every item is saved as it happens, so a failed turn keeps what it did."""
     by_name = {tool.name: tool for tool in tools}
-    specs = [tool.spec() for tool in tools]
+    # What the model is told about each tool it may call.
+    definitions = [tool.definition() for tool in tools]
+    if user_tools:
+        definitions += user_tools.definitions
 
     history = close_dangling_calls([i.item for i in await threads.list_items(db, thread_id)])
 
@@ -62,7 +67,7 @@ async def run_turn(
 
     for _ in range(max_steps):
         response = await llm.respond(
-            instructions=INSTRUCTIONS, input=list(history), tools=specs, on_text=on_text
+            instructions=INSTRUCTIONS, input=list(history), tools=definitions, on_text=on_text
         )
         await add(response.items)
         calls = _function_calls(response.items)
@@ -75,11 +80,13 @@ async def run_turn(
             await emit(
                 {"type": "tool_call", "call_id": call_id, "name": name, "arguments": call["arguments"]}
             )
-            tool = by_name.get(name)
-            if tool is None:
-                ok, output = False, f"no tool named {name!r}"
+            # User tools arrive with their namespace; agent tools have none.
+            if name in by_name and not call.get("namespace"):
+                ok, output = await by_name[name].call(ctx, call["arguments"])
+            elif user_tools and user_tools.has(name):
+                ok, output = await user_tools.call(name, call["arguments"])
             else:
-                ok, output = await tool.call(ctx, call["arguments"])
+                ok, output = False, f"no tool named {name!r}"
             outputs.append({"type": "function_call_output", "call_id": call_id, "output": output})
             await emit({"type": "tool_result", "call_id": call_id, "ok": ok, "output": output})
         await add(outputs)

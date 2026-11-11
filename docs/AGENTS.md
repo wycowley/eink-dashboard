@@ -1,6 +1,6 @@
 # Agents
 
-Design for the conversational agent. Status: **step 1 of the [build order](#build-order) is built** (the loop, threads, streaming and usage recording, with one read-only tool). Skills, builder tools, user tools and undo are not.
+Design for the conversational agent. Status: **steps 1 and 2 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, one read-only tool, and calling the user's tools). Skills, builder tools and undo are not.
 
 ## Summary
 
@@ -46,9 +46,13 @@ Two sets. Keep them separate in code.
 
 ### User tools
 
-Everything in the tool registry (weather, calendar, MCP tools). Sent as Responses API `namespace` entries with `defer_loading: true` plus hosted `tool_search`, as already planned in [BACKEND.md](BACKEND.md#tools). The loop runs them through the registry and injects secrets; the model never sees secret values.
+Everything in the tool registry (weather, calendar, MCP tools), loaded fresh at the start of each turn by `agent/user_tools.py`. Sent as Responses API `namespace` entries with `defer_loading: true` plus hosted `tool_search`, as already planned in [BACKEND.md](BACKEND.md#tools). The loop runs them through the executor's `call_tool`, which injects secrets and scrubs them from errors; the model never sees secret values.
 
-Tools with side effects (send an email, create an event) carry a flag. The loop pauses and asks the user to confirm before running one.
+- `llm_transform` is left out: the agent is already an LLM.
+- A call that arrives with a namespace goes to a user tool; one without goes to an agent tool.
+- A user tool call has the same timeout as an automation run.
+
+Planned: tools with side effects (send an email, create an event) carry a flag, and the loop pauses to ask the user to confirm before running one. Not built yet, because every tool that exists today only reads.
 
 ### Builder tools: wrappers over the operations layer
 
@@ -182,6 +186,7 @@ app/agent/
   loop.py        # one turn: model call, tool calls, repeat
   turns.py       # runs turns as background tasks, streams their events
   prompt.py      # base instructions
+  user_tools.py  # the user's tools as deferred namespaces + tool_search
   tools/         # agent tool declarations, grouped by skill
   skills/        # one guide (.md) + tool list per skill
 app/llm/
@@ -199,7 +204,7 @@ app/api/
 ## Build order
 
 1. Tool-calling client, usage recording, threads, the loop, SSE. **Done.**
-2. User tools via `tool_search` (the personal-agent case; the registry already exists).
+2. User tools via `tool_search` (the personal-agent case; the registry already exists). **Done**, except the confirm step for tools with side effects.
 3. Move router logic into `ops/` (automations first), with the journal and undo.
 4. `automations` skill.
 5. `layout` skill and `preview_screen`.

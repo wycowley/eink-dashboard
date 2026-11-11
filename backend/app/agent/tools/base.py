@@ -17,6 +17,14 @@ log = logging.getLogger(__name__)
 MAX_OUTPUT_CHARS = 50_000
 
 
+def format_output(result: Any) -> str:
+    """A tool result as the text the model sees."""
+    output = result if isinstance(result, str) else json.dumps(result, default=str)
+    if len(output) > MAX_OUTPUT_CHARS:
+        output = output[:MAX_OUTPUT_CHARS] + "\n[truncated]"
+    return output
+
+
 @dataclass(frozen=True)
 class ToolContext:
     db: Database
@@ -32,8 +40,8 @@ class AgentTool:
     # Returns any JSON-serializable value.
     handler: Callable[[ToolContext, Any], Awaitable[Any]]
 
-    def spec(self) -> dict[str, Any]:
-        """A Responses API function tool."""
+    def definition(self) -> dict[str, Any]:
+        """What the model is told about this tool, as a Responses API function tool."""
         return {
             "type": "function",
             "name": self.name,
@@ -54,7 +62,4 @@ class AgentTool:
         except Exception as exc:
             log.exception("agent tool %s failed", self.name)
             return False, f"{type(exc).__name__}: {exc}"
-        output = result if isinstance(result, str) else json.dumps(result, default=str)
-        if len(output) > MAX_OUTPUT_CHARS:
-            output = output[:MAX_OUTPUT_CHARS] + "\n[truncated]"
-        return True, output
+        return True, format_output(result)
