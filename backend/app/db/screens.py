@@ -41,6 +41,34 @@ async def create(db: Database, data: ScreenCreate) -> Screen:
     return await get(db, screen_id)
 
 
+async def restore(db: Database, screen: Screen) -> Screen:
+    """Put a screen and its whole layout back as they were, keeping every id (undo).
+    Raises UnknownWidget if a placement's widget no longer exists."""
+    async with db.transaction() as conn:
+        # Upsert, not REPLACE: deleting the row would cascade to its placements.
+        await conn.execute(
+            "INSERT INTO screens (id, name, description, rules, priority, enabled, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, "
+            "description = excluded.description, rules = excluded.rules, "
+            "priority = excluded.priority, enabled = excluded.enabled, "
+            "updated_at = excluded.updated_at",
+            (
+                screen.id,
+                screen.name,
+                screen.description,
+                to_json(screen.rules.model_dump()),
+                screen.priority,
+                int(screen.enabled),
+                screen.created_at.isoformat(),
+                screen.updated_at.isoformat(),
+            ),
+        )
+        await conn.execute("DELETE FROM placements WHERE screen_id = ?", (screen.id,))
+        await placements.insert_existing(conn, screen.id, screen.placements)
+    return await get(db, screen.id)
+
+
 async def get(db: Database, screen_id: str) -> Screen | None:
     row = await db.fetchone("SELECT * FROM screens WHERE id = ?", (screen_id,))
     if not row:

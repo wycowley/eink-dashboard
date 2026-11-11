@@ -103,3 +103,4 @@ Every LLM call is recorded with its tokens and cost.
 - **2026-11-05:** The web app is Angular, built to static files and served by FastAPI.
 - **2026-11-08:** Automations are one tool call each and chain through state via `on_change` schedules.
 - **2026-11-09:** One agent with loadable skills replaces the separate layout and integration agents. Its builder tools and the API routes are thin wrappers over a shared operations layer (`ops/`). Agent changes are journaled and undoable per turn; threads and LLM usage are stored in SQLite. See [AGENTS.md](AGENTS.md).
+- **2026-11-11:** The shared layer is named `services/` (was `ops/`). Tools, namespaces and connections move into it with the `integrations` skill.

@@ -17,7 +17,7 @@ backend/
     tools/           # Tool interface + registry, builtin Python tools, HTTP + MCP executors, sandbox
     runtime/         # scheduler loop, automation executor
     llm/             # LLM client, usage recording, judge
-    ops/             # planned: shared logic behind routers and agent tools, change journal
+    services/        # shared logic behind routers and agent tools, change journal, undo
     agent/           # the agent loop and its tools; skills planned (see AGENTS.md)
     display/         # Playwright screenshot, change detection, e-ink driver (+ mock)
   tests/
@@ -39,8 +39,8 @@ backend/
     - `client.py`: the only code that calls LLM providers. A small `LLMProvider` interface; only OpenAI (Responses API) for now. Set with `EINK_LLM_PROVIDER` / `EINK_LLM_MODEL` (default `gpt-6-luna`). The API key is the `openai_api_key` secret on a connection.
     - `usage.py`: every provider call reports its tokens and duration here, tagged with its caller (agent turn or automation), and it writes them to `llm_calls` with a cost. `main.py` gives it the database and price table at startup.
     - later, the judge.
-- **`ops/`** (planned) holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations) and the per-turn change journal. Routers become thin wrappers over it.
-- **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, and hand-declared agent tools. Loadable skills and the tools that call `ops/` are planned. Design: [AGENTS.md](AGENTS.md).
+- **`services/`** holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations), the per-turn change journal and undo. It raises its own errors (`services/errors.py`), never `HTTPException`. Routers are thin wrappers over it; reads with no logic (lists) may still go straight to `db/`. Tools, namespaces and connections move in with the `integrations` skill.
+- **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, and hand-declared agent tools. Loadable skills and the tools that call `services/` are planned. Design: [AGENTS.md](AGENTS.md).
 - **`display/`** turns a screen plus current state into pixels on the panel:
     - Playwright screenshots the backend's render route (see [Rendering](#rendering)) at 800×480 in black and white.
     - Change detection compares the result with the last push and skips the push if it's unchanged.
@@ -48,9 +48,9 @@ backend/
 
 ## Import rules
 
-- `api/` → `agent/`, `ops/`, `auth/`, `tools/`, `runtime/`, `llm/`, `display/`, `db/`, `models/`
-- `agent/` → `ops/`, `llm/`, `auth/`, `tools/`, `runtime/`, `display/`, `db/`, `models/`
-- `ops/` → `auth/`, `tools/`, `runtime/`, `display/`, `db/`, `models/`
+- `api/` → `agent/`, `services/`, `auth/`, `tools/`, `runtime/`, `llm/`, `display/`, `db/`, `models/`
+- `agent/` → `services/`, `llm/`, `auth/`, `tools/`, `runtime/`, `display/`, `db/`, `models/`
+- `services/` → `auth/`, `tools/`, `runtime/`, `display/`, `db/`, `models/`
 - `runtime/` → `auth/`, `tools/`, `db/`, `models/`
 - `auth/` → `db/`, `models/`
 - `llm/` → `tools/` (registry/catalog only), `db/`, `models/`

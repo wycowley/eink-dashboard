@@ -8,11 +8,12 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
 
 from app.agent.turns import LLMNotConfigured, TurnInProgress
-from app.db import llm_calls, threads
-from app.models import Thread, ThreadCreate, ThreadDetail, TurnCreate
+from app.db import agent_changes, llm_calls, threads
+from app.models import Change, Thread, ThreadCreate, ThreadDetail, Turn, TurnCreate, UndoResult
+from app.services.undo import undo_turn
 
-from .deps import DB, AppSettings, Turns
-from .errors import found
+from .deps import DB, AppSettings, AutomationRunner, Turns
+from .errors import found, not_found
 
 router = APIRouter(prefix="/threads", tags=["threads"])
 
@@ -62,7 +63,7 @@ def _sse(event: dict[str, Any]) -> str:
 async def create_turn(db: DB, turns: Turns, thread_id: str, data: TurnCreate) -> StreamingResponse:
     """Send a message. Streams `text/event-stream` events until the turn ends:
     `turn_started`, `text` (delta), `tool_call`, `tool_result`, `turn_finished`
-    (status, error, usage). The turn keeps running if the client disconnects."""
+    (status, error, usage, changes). The turn keeps running if the client disconnects."""
     found(await threads.get(db, thread_id), "thread", thread_id)
     try:
         events = await turns.start(thread_id, data.message)
@@ -89,3 +90,30 @@ async def stop_turn(db: DB, turns: Turns, thread_id: str) -> None:
     """Stop the turn in progress, if there is one."""
     found(await threads.get(db, thread_id), "thread", thread_id)
     turns.stop(thread_id)
+
+
+async def _turn_in_thread(db: DB, thread_id: str, turn_id: str) -> Turn:
+    found(await threads.get(db, thread_id), "thread", thread_id)
+    turn = await threads.get_turn(db, turn_id)
+    if turn is None or turn.thread_id != thread_id:
+        raise not_found("turn", turn_id)
+    return turn
+
+
+@router.get("/{thread_id}/turns/{turn_id}/changes")
+async def list_changes(db: DB, thread_id: str, turn_id: str) -> list[Change]:
+    """Everything the turn created, changed or deleted, in order, undone ones included."""
+    await _turn_in_thread(db, thread_id, turn_id)
+    return await agent_changes.list_for_turn(db, turn_id)
+
+
+@router.post("/{thread_id}/turns/{turn_id}/undo")
+async def undo(
+    db: DB, turns: Turns, runner: AutomationRunner, thread_id: str, turn_id: str
+) -> UndoResult:
+    """Undo the turn's changes, latest first. Anything edited since is skipped and
+    listed with the reason. 409 while the thread has a turn in progress."""
+    await _turn_in_thread(db, thread_id, turn_id)
+    if turns.is_running(thread_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "this thread has a turn in progress")
+    return await undo_turn(db, runner, turn_id)

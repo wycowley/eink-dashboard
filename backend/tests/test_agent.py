@@ -14,9 +14,10 @@ from app.llm import usage
 from app.llm.client import LLMResponse
 from app.llm.usage import Caller, Usage
 from app.main import create_app
-from app.models import AutomationCreate, ConnectionCreate, ThreadCreate
+from app.models import AutomationCreate, ConnectionCreate, ThreadCreate, WidgetCreate
 from app.models.common import Model
 from app.runtime import executor
+from app.services import widgets as widget_service
 from app.tools import base as tool_registry
 
 
@@ -507,6 +508,56 @@ def test_failed_turn_is_recorded_with_a_scrubbed_error(client, fake_llm):
     assert detail["turns"][0]["status"] == "failed"
     # The user's message is kept.
     assert detail["items"][0]["item"] == {"role": "user", "content": "hi"}
+
+
+class MakeWidgetInput(Model):
+    name: str
+
+
+async def _make_widget(ctx, data):
+    widget = await widget_service.create(
+        ctx.db, WidgetCreate(name=data.name, template="<p></p>"), journal=ctx.journal
+    )
+    return widget.id
+
+
+MAKE_WIDGET = AgentTool(
+    name="make_widget", description="Make a widget.", input_model=MakeWidgetInput,
+    handler=_make_widget,
+)
+
+
+def test_turn_changes_are_listed_and_undone(client, fake_llm, monkeypatch):
+    monkeypatch.setattr(agent_turns, "BASE_TOOLS", [*BASE_TOOLS, MAKE_WIDGET])
+    fake_llm(call("make_widget", {"name": "clock"}), text("Made a clock."))
+    _add_openai_key(client)
+    thread = client.post("/api/threads", json={}).json()
+
+    events = _events(client.post(f"/api/threads/{thread['id']}/turns", json={"message": "clock"}))
+    finished = events[-1]
+    [change] = finished["changes"]
+    assert (change["entity"], change["kind"], change["after"]["name"]) == ("widget", "created", "clock")
+    turn_url = f"/api/threads/{thread['id']}/turns/{finished['turn_id']}"
+    assert client.get(turn_url + "/changes").json() == [change]
+
+    result = client.post(turn_url + "/undo").json()
+    assert [c["entity_id"] for c in result["undone"]] == [change["entity_id"]]
+    assert result["skipped"] == []
+    assert client.get(f"/api/widgets/{change['entity_id']}").status_code == 404
+    assert client.get(turn_url + "/changes").json()[0]["undone_at"] is not None
+
+
+def test_undo_needs_a_turn_of_that_thread(client):
+    a = client.post("/api/threads", json={}).json()
+    b = client.post("/api/threads", json={}).json()
+    turn = client.portal.call(threads.start_turn, client.app.state.db, a["id"])
+
+    assert client.post(f"/api/threads/{a['id']}/turns/nope/undo").status_code == 404
+    assert client.post(f"/api/threads/{b['id']}/turns/{turn.id}/undo").status_code == 404
+    assert client.get(f"/api/threads/{b['id']}/turns/{turn.id}/changes").status_code == 404
+    assert client.post(f"/api/threads/{a['id']}/turns/{turn.id}/undo").json() == {
+        "undone": [], "skipped": []
+    }
 
 
 def test_unknown_thread(client):

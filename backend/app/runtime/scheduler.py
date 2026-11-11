@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from app.db import automations
@@ -45,6 +47,12 @@ class Runner:
     def is_running(self, automation_id: str) -> bool:
         lock = self._locks.get(automation_id)
         return lock is not None and lock.locked()
+
+    @asynccontextmanager
+    async def hold(self, automation_id: str) -> AsyncGenerator[None, None]:
+        """Wait for a run in progress to finish, and keep new runs waiting until exit."""
+        async with self._locks.setdefault(automation_id, asyncio.Lock()):
+            yield
 
     async def run(self, automation: Automation) -> RunResult:
         async with self._locks.setdefault(automation.id, asyncio.Lock()):

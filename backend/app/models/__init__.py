@@ -8,6 +8,7 @@ from .automation import (
     OnChangeSchedule,
     Schedule,
 )
+from .change import Change, ChangeEntity, ChangeKind, SkippedChange, UndoResult
 from .connection import Connection, ConnectionCreate, ConnectionStatus
 from .namespace import Namespace, NamespaceCreate
 from .placement import Placement, PlacementCreate, PlacementUpdate
@@ -23,6 +24,9 @@ __all__ = [
     "AutomationCreate",
     "AutomationUsage",
     "BuiltinToolConfig",
+    "Change",
+    "ChangeEntity",
+    "ChangeKind",
     "Connection",
     "ConnectionCreate",
     "ConnectionStatus",
@@ -41,6 +45,7 @@ __all__ = [
     "ScreenCreate",
     "ScreenRules",
     "ScreenUpdate",
+    "SkippedChange",
     "StateCondition",
     "StateEntry",
     "Thread",
@@ -53,6 +58,7 @@ __all__ = [
     "Turn",
     "TurnCreate",
     "TurnStatus",
+    "UndoResult",
     "UsageSummary",
     "UsageTotals",
     "Widget",

@@ -38,6 +38,20 @@ async def create(db: Database, data: WidgetCreate) -> Widget:
     return await get(db, widget_id)
 
 
+async def restore(db: Database, widget: Widget) -> Widget:
+    """Put a widget back as it was, keeping its id (undo)."""
+    await db.execute(
+        "INSERT INTO widgets (id, name, description, template, default_w, default_h, "
+        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET name = excluded.name, "
+        "description = excluded.description, template = excluded.template, "
+        "default_w = excluded.default_w, default_h = excluded.default_h, "
+        "updated_at = excluded.updated_at",
+        (widget.id, *_values(widget), widget.created_at.isoformat(), widget.updated_at.isoformat()),
+    )
+    return await get(db, widget.id)
+
+
 async def get(db: Database, widget_id: str) -> Widget | None:
     row = await db.fetchone("SELECT * FROM widgets WHERE id = ?", (widget_id,))
     return _row_to_widget(row) if row else None

@@ -1,12 +1,12 @@
 # Agents
 
-Design for the conversational agent. Status: **steps 1 and 2 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, one read-only tool, and calling the user's tools). Skills, builder tools and undo are not.
+Design for the conversational agent. Status: **steps 1 to 3 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, one read-only tool, calling the user's tools, the services layer, the change journal and undo). Skills and builder tools are not.
 
 ## Summary
 
 - **One agent loop**, not one agent per job. A request like "show my next train" crosses tools, automations, widgets and placements, and the user shouldn't have to pick an agent.
 - **Skills** are loaded on demand: a guide (prompt text) plus a group of tools.
-- **Agent tools and API routes share one operations layer.** The logic lives once in `ops/`; routers and agent tools are both thin wrappers over it.
+- **Agent tools and API routes share one services layer.** The logic lives once in `services/`; routers and agent tools are both thin wrappers over it.
 - **Every change is journaled and reversible** per turn.
 - **Threads are stored in SQLite** and can be reopened or replayed.
 - **Every LLM call is recorded** with tokens and cost.
@@ -54,24 +54,24 @@ Everything in the tool registry (weather, calendar, MCP tools), loaded fresh at 
 
 Planned: tools with side effects (send an email, create an event) carry a flag, and the loop pauses to ask the user to confirm before running one. Not built yet, because every tool that exists today only reads.
 
-### Builder tools: wrappers over the operations layer
+### Builder tools: wrappers over the services layer
 
-The agent and the web app must not have two copies of the logic (validation, the trigger cycle check, starting `on_change` automations). That logic moves out of the routers into `ops/`: plain async functions that take the db, the runner and the `models/` types.
+The agent and the web app must not have two copies of the logic (validation, the trigger cycle check, starting `on_change` automations). That logic lives in `services/`, not the routers: plain async functions that take the db, the runner and the `models/` types.
 
 ```
 api/ routers ──┐
-               ├──▶ ops/ ──▶ db/, runtime/, tools/, display/
+               ├──▶ services/ ──▶ db/, runtime/, tools/, display/
 agent tools  ──┘
 ```
 
 - **Routers** stay REST-shaped for the web app: parse the request, call an op, map errors to status codes.
-- **Agent tools** are declared by hand in `agent/tools/`, a few lines each: a name, a description written for the model, a Pydantic input model, and a call into `ops/`. They reuse `models/` types where the shape fits.
-- **Errors** from `ops/` are returned to the model as the tool result, so it can fix its own mistakes.
+- **Agent tools** are declared by hand in `agent/tools/`, a few lines each: a name, a description written for the model, a Pydantic input model, and a call into `services/`. They reuse `models/` types where the shape fits.
+- **Errors** from `services/` (`services/errors.py`, e.g. `NotFound`, `TriggerCycle`) are returned to the model as the tool result, so it can fix its own mistakes.
 - **No tool** reads or writes secret values.
 
 We don't generate tools from the routes. REST shapes are poor tool shapes (full-replace `PUT`s, many small calls per task), and translating OpenAPI schemas into tool schemas is fragile.
 
-Agent tools are shaped for tasks instead. Where the API shape doesn't fit, the agent gets its own, built from the same ops:
+Agent tools are shaped for tasks instead. Where the API shape doesn't fit, the agent gets its own, built from the same services:
 
 | Agent tool | Why it differs from the API |
 | --- | --- |
@@ -126,11 +126,12 @@ Unchanged from [AUTHENTICATION.md](AUTHENTICATION.md): secret values never enter
 
 Agent edits apply immediately. Failed attempts must not pile up, so every turn can be undone.
 
-- Mutating ops take an optional journal. The agent passes its turn's journal; the API passes none. Each entry records the entity, its id, the value before and the value after.
-- A turn ends with its **change list** in the chat (created / changed / deleted) and an **Undo** button.
-- Undo walks the journal backwards: delete what was created, restore what was changed or deleted. Restores keep the original id.
-- Undoing a created automation also removes the state key it wrote.
-- If an item was edited by hand after the turn, undo skips it and says so.
+- Mutating services take an optional `journal` (`services/journal.py`). The agent passes its turn's journal (`ToolContext.journal`); the API passes none. Each entry records the entity (`automation`, `widget`, `screen`, `placement` or `state`), its id, the value before and the value after. Only changes that happened are recorded: a failed call or a state write of the same value records nothing.
+- Journaled values never contain secrets. Connections and secret values are not journaled.
+- A turn ends with its **change list** in the chat (created / changed / deleted, in `turn_finished`) and an **Undo** button (`POST /api/threads/{id}/turns/{turn_id}/undo`, 409 while the thread has a turn running).
+- Undo (`services/undo.py`) walks the journal backwards: delete what was created, restore what was changed or deleted. Restores keep the original id; a deleted screen comes back with its placements. Undoing a screen edit restores only the screen's own fields.
+- Undoing a created automation waits for a run in progress, then also removes its output key if that automation wrote it (the value's `source`). A restored automation is cycle-checked again and started if its inputs exist.
+- If an item was edited by hand after the turn, undo skips it and says so. Only user-editable fields count; run status and timestamps don't. A change that can't be put back (its screen is gone, its widget is placed by hand, it would make a trigger loop) is skipped the same way. Skipped changes stay pending and can be undone later.
 - The agent can undo its own turn's changes when an attempt fails, before trying again.
 - Not reversible: side effects of user tools (a sent email). Those need confirmation up front.
 
@@ -143,9 +144,10 @@ threads        id, title, created_at, updated_at
 turns          id, thread_id, status, error, started_at, finished_at
 thread_items   id, thread_id, turn_id, item (JSON, as sent to / received from the model), created_at
 
+agent_changes  id, turn_id, seq, entity, entity_id, before (JSON), after (JSON), undone_at
+
 planned:
 threads.focus  optional preloaded skill + object
-agent_changes  id, turn_id, seq, entity, entity_id, before (JSON), after (JSON), undone_at
 ```
 
 - A turn runs as a background task, one at a time per thread. It keeps running if the browser disconnects, and can be stopped.
@@ -180,8 +182,10 @@ Where the user sees it:
 ## Code layout
 
 ```
-app/ops/         # shared logic behind routers and agent tools, one module per entity
-  journal.py     # change list and undo
+app/services/    # shared logic behind routers and agent tools, one module per entity
+  errors.py      # NotFound, TriggerCycle: mapped to status codes in api/errors.py
+  journal.py     # the per-turn change journal
+  undo.py        # undo a turn
 app/agent/
   loop.py        # one turn: model call, tool calls, repeat
   turns.py       # runs turns as background tasks, streams their events
@@ -193,19 +197,19 @@ app/llm/
   client.py      # complete() and respond() (tool calling, streaming); reports usage
   usage.py       # caller tagging, writes llm_calls rows, cost
 app/api/
-  threads.py     # threads, turns (SSE), stop; later undo
+  threads.py     # threads, turns (SSE), stop, change list, undo
   usage.py
 ```
 
-`ops/` and `agent/skills/` don't exist yet.
+`agent/skills/` doesn't exist yet. Tools, namespaces and connections still go straight from their routers to `db/`; they move into `services/` with the `integrations` skill.
 
-`ops/` may import `runtime/`, `tools/`, `display/`, `auth/`, `db/` and `models/`. `agent/` may import `ops/` and `llm/` as well. Only `api/` and `main.py` import `agent/`. Neither `ops/` nor `agent/` imports `api/`.
+`services/` may import `runtime/`, `tools/`, `display/`, `auth/`, `db/` and `models/`. `agent/` may import `services/` and `llm/` as well. Only `api/` and `main.py` import `agent/`. Neither `services/` nor `agent/` imports `api/`.
 
 ## Build order
 
 1. Tool-calling client, usage recording, threads, the loop, SSE. **Done.**
 2. User tools via `tool_search` (the personal-agent case; the registry already exists). **Done**, except the confirm step for tools with side effects.
-3. Move router logic into `ops/` (automations first), with the journal and undo.
+3. Move router logic into `services/` (automations, widgets, screens, state), with the journal and undo. **Done**, except the agent's own undo tool, which comes with step 4.
 4. `automations` skill.
 5. `layout` skill and `preview_screen`.
 6. `show_on_display` and the takeover screen.

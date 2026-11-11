@@ -1,8 +1,9 @@
-"""Screens and their placements (nested, edited one at a time)."""
+"""Screens and their placements (nested, edited one at a time). Logic lives in
+`services/screens.py`."""
 
 from fastapi import APIRouter, status
 
-from app.db import placements, screens
+from app.db import screens
 from app.models import (
     Placement,
     PlacementCreate,
@@ -11,13 +12,11 @@ from app.models import (
     ScreenCreate,
     ScreenUpdate,
 )
+from app.services import screens as service
 
 from .deps import DB
-from .errors import found
 
 router = APIRouter(prefix="/screens", tags=["screens"])
-
-
 
 
 @router.get("")
@@ -27,24 +26,22 @@ async def list_screens(db: DB, enabled_only: bool = False) -> list[Screen]:
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_screen(db: DB, data: ScreenCreate) -> Screen:
-    return await screens.create(db, data)
+    return await service.create(db, data)
 
 
 @router.get("/{screen_id}")
 async def get_screen(db: DB, screen_id: str) -> Screen:
-    return found(await screens.get(db, screen_id), "screen", screen_id)
+    return await service.get(db, screen_id)
 
 
 @router.patch("/{screen_id}")
 async def update_screen(db: DB, screen_id: str, changes: ScreenUpdate) -> Screen:
-    return found(await screens.update(db, screen_id, changes), "screen", screen_id)
+    return await service.update(db, screen_id, changes)
 
 
 @router.delete("/{screen_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_screen(db: DB, screen_id: str) -> None:
-    found(await screens.delete(db, screen_id), "screen", screen_id)
-
-
+    await service.delete(db, screen_id)
 
 
 @router.put("/{screen_id}/placements")
@@ -52,12 +49,12 @@ async def replace_placements(
     db: DB, screen_id: str, data: list[PlacementCreate]
 ) -> list[Placement]:
     """Placements get new ids."""
-    return found(await placements.replace(db, screen_id, data), "screen", screen_id)
+    return await service.replace_placements(db, screen_id, data)
 
 
 @router.post("/{screen_id}/placements", status_code=status.HTTP_201_CREATED)
 async def add_placement(db: DB, screen_id: str, data: PlacementCreate) -> Placement:
-    return found(await placements.add(db, screen_id, data), "screen", screen_id)
+    return await service.add_placement(db, screen_id, data)
 
 
 @router.patch("/{screen_id}/placements/{placement_id}")
@@ -65,11 +62,9 @@ async def update_placement(
     db: DB, screen_id: str, placement_id: str, changes: PlacementUpdate
 ) -> Placement:
     """422 if the result leaves the panel."""
-    return found(
-        await placements.update(db, screen_id, placement_id, changes), "placement", placement_id
-    )
+    return await service.update_placement(db, screen_id, placement_id, changes)
 
 
 @router.delete("/{screen_id}/placements/{placement_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_placement(db: DB, screen_id: str, placement_id: str) -> None:
-    found(await placements.remove(db, screen_id, placement_id), "placement", placement_id)
+    await service.remove_placement(db, screen_id, placement_id)

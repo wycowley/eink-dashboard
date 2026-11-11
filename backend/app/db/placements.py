@@ -53,15 +53,23 @@ async def insert(
 ) -> list[Placement]:
     """Insert within an open transaction."""
     created = [Placement(id=new_id(), **p.model_dump()) for p in placements]
+    await insert_existing(conn, screen_id, created)
+    return created
+
+
+async def insert_existing(
+    conn: aiosqlite.Connection, screen_id: str, placements: list[Placement]
+) -> None:
+    """Insert keeping the given ids (undo), within an open transaction. Pass them
+    in draw order: ties in `z` keep insertion order."""
     try:
         await conn.executemany(
             "INSERT INTO placements (id, screen_id, widget_id, x, y, w, h, z, condition) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [(p.id, screen_id, *_values(p)) for p in created],
+            [(p.id, screen_id, *_values(p)) for p in placements],
         )
     except sqlite3.IntegrityError as e:
         raise UnknownWidget("a placement references a widget that doesn't exist") from e
-    return created
 
 
 # --- reads ---------------------------------------------------------------------
@@ -128,6 +136,26 @@ async def update(
             raise UnknownWidget(f"widget {updated.widget_id} doesn't exist") from e
         await _touch_screen(conn, screen_id)
     return updated
+
+
+async def restore(db: Database, screen_id: str, placement: Placement) -> Placement | None:
+    """Put one placement back as it was, keeping its id (undo). Returns None if the
+    screen doesn't exist. Raises UnknownWidget if its widget doesn't."""
+    async with db.transaction() as conn:
+        if not await _touch_screen(conn, screen_id):
+            return None
+        try:
+            await conn.execute(
+                "INSERT INTO placements (id, screen_id, widget_id, x, y, w, h, z, condition) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET widget_id = excluded.widget_id, "
+                "x = excluded.x, y = excluded.y, w = excluded.w, h = excluded.h, "
+                "z = excluded.z, condition = excluded.condition",
+                (placement.id, screen_id, *_values(placement)),
+            )
+        except sqlite3.IntegrityError as e:
+            raise UnknownWidget(f"widget {placement.widget_id} doesn't exist") from e
+    return placement
 
 
 async def remove(db: Database, screen_id: str, placement_id: str) -> bool:

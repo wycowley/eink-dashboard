@@ -29,7 +29,7 @@ Screens must never call tools or APIs directly, and automations must never rende
 
 LLMs appear at several layers. Keep them distinct in code:
 
-- **Agent**: one conversational loop with loadable skills (integrations, automations, layout). It builds artifacts through the same operations layer (`ops/`) the API routes use, calls the user's tools directly, and can put an answer straight on the display. Its changes are undoable per turn. Design: [docs/AGENTS.md](docs/AGENTS.md).
+- **Agent**: one conversational loop with loadable skills (integrations, automations, layout). It builds artifacts through the same services layer (`services/`) the API routes use, calls the user's tools directly, and can put an answer straight on the display. Its changes are undoable per turn. Design: [docs/AGENTS.md](docs/AGENTS.md).
 - **Runtime LLM steps**: inside automations (e.g. "summarize weather every 30 min").
 - **LLM-as-a-judge** (optional): evaluates generated screens and integrations for quality.
 

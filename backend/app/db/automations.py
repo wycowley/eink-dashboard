@@ -47,6 +47,31 @@ async def create(db: Database, data: AutomationCreate) -> Automation:
     return await get(db, automation_id)
 
 
+async def restore(db: Database, automation: Automation) -> Automation:
+    """Put an automation back as it was, keeping its id (undo). An existing row keeps
+    its run status: the runs it records really happened."""
+    await db.execute(
+        "INSERT INTO automations (id, name, description, schedule, tool, inputs, output_key, "
+        "enabled, status, last_run_at, last_run_status, last_error, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET name = excluded.name, "
+        "description = excluded.description, schedule = excluded.schedule, "
+        "tool = excluded.tool, inputs = excluded.inputs, output_key = excluded.output_key, "
+        "enabled = excluded.enabled, updated_at = excluded.updated_at",
+        (
+            automation.id,
+            *_values(automation),
+            automation.status,
+            automation.last_run_at.isoformat() if automation.last_run_at else None,
+            automation.last_run_status,
+            automation.last_error,
+            automation.created_at.isoformat(),
+            automation.updated_at.isoformat(),
+        ),
+    )
+    return await get(db, automation.id)
+
+
 async def get(db: Database, automation_id: str) -> Automation | None:
     row = await db.fetchone("SELECT * FROM automations WHERE id = ?", (automation_id,))
     return _row_to_automation(row) if row else None

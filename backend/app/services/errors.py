@@ -1,0 +1,19 @@
+"""Errors raised by services. The API maps them to status codes in `api/errors.py`;
+agent tools return them to the model as text."""
+
+
+class NotFound(LookupError):
+    def __init__(self, what: str, id_: str):
+        super().__init__(f"{what} {id_} not found")
+        self.what = what
+        self.id = id_
+
+
+class TriggerCycle(ValueError):
+    """The change would make automations trigger each other forever."""
+
+    def __init__(self, cycle: list[str]):
+        super().__init__(
+            "these automations would trigger each other forever: " + " → ".join(cycle)
+        )
+        self.cycle = cycle

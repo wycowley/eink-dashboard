@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from app.db.database import Database
 from app.models.common import Model
 from app.runtime.scheduler import Runner
+from app.services.journal import Journal
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +30,8 @@ def format_output(result: Any) -> str:
 class ToolContext:
     db: Database
     runner: Runner
+    # The turn's journal: pass it to every mutating service call so the turn can be undone.
+    journal: Journal | None = None
 
 
 @dataclass(frozen=True)
