@@ -1,4 +1,4 @@
-"""Read-only tools, always available."""
+"""Read-only tools that are always available. Other reads belong to a skill."""
 
 from pydantic import Field
 
@@ -6,6 +6,14 @@ from app.db import state
 from app.models.common import Model
 
 from .base import AgentTool, ToolContext
+
+
+class NoInput(Model):
+    pass
+
+
+class IdInput(Model):
+    id: str
 
 
 class ReadStateInput(Model):

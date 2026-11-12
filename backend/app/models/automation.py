@@ -61,6 +61,18 @@ class AutomationCreate(Model):
         return self
 
 
+class AutomationPatch(Model):
+    """A partial update: only the fields that are set change."""
+
+    name: str | None = None
+    description: str | None = None
+    schedule: Schedule | None = None
+    tool: str | None = None
+    inputs: dict[str, Any] | None = None
+    output_key: str | None = None
+    enabled: bool | None = None
+
+
 class Automation(AutomationCreate, Stored):
     # `blocked` when a connection it depends on needs reauth.
     status: AutomationStatus = "active"

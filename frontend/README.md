@@ -9,7 +9,7 @@ npm test           # unit tests (Vitest)
 npm run build      # static files in dist/frontend/browser
 ```
 
-In dev, `ng serve` proxies `/api` to the backend using [proxy.conf.json](proxy.conf.json) (currently `http://localhost:8001`; change it there).
+In dev, `ng serve` proxies `/api` to the backend using [proxy.conf.json](proxy.conf.json) (currently `http://localhost:8000`; change it there).
 
 ## Routes
 

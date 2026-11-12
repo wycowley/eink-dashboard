@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { Clock } from '../../shared/clock';
 import { ago } from '../../shared/relative-time';
 import { AdminStore } from './admin-store';
+import { AgentChat } from './agent/agent-chat';
 import { RequestConsole } from './console/request-console';
 import { AutomationsTab } from './tabs/automations-tab';
 import { ConnectionsTab } from './tabs/connections-tab';
@@ -14,6 +15,7 @@ type TabId = 'state' | 'automations' | 'tools' | 'connections' | 'namespaces';
 @Component({
   selector: 'app-admin',
   imports: [
+    AgentChat,
     RequestConsole,
     StateTab,
     AutomationsTab,

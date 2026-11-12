@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd /Users/wycowley/Documents/Code/cs301r-final/backend && exec .venv/bin/uvicorn app.main:app --port 8000"],
+      "port": 8000
+    },
+    {
+      "name": "frontend",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd /Users/wycowley/Documents/Code/cs301r-final/frontend && PATH=/Users/wycowley/.nvm/versions/node/v24.22.2/bin:$PATH exec npm start"],
+      "port": 5173
+    }
+  ]
+}

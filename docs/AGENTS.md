@@ -1,6 +1,6 @@
 # Agents
 
-Design for the conversational agent. Status: **steps 1 to 3 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, one read-only tool, calling the user's tools, the services layer, the change journal and undo). Skills and builder tools are not.
+Design for the conversational agent. Status: **steps 1 to 4 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, read-only tools, calling the user's tools, the services layer, the change journal and undo, skill loading and the `automations` skill). The `layout` and `integrations` skills and `show_on_display` are not.
 
 ## Summary
 
@@ -75,7 +75,8 @@ Agent tools are shaped for tasks instead. Where the API shape doesn't fit, the a
 
 | Agent tool | Why it differs from the API |
 | --- | --- |
-| `update_automation(id, changes)` | Partial update; the API's `PUT` is a full replace |
+| `update_automation(id, changes)` | Partial update (`services.automations.patch`); the API's `PUT` is a full replace |
+| `run_automation(id)` | Returns the run status and the value written to state, so the model can check its work |
 | `edit_widget_template(id, old, new)` | Find-and-replace, so a small tweak doesn't re-emit the whole template |
 | `add_widget_to_screen(...)` | Creates the widget and its placement in one call |
 | `show_on_display(content, duration)` | A state write with an expiry (see below) |
@@ -93,20 +94,21 @@ A few tools aren't data operations at all:
 
 A skill is a markdown guide plus a list of agent tools, both in `agent/skills/`. The base prompt lists each skill in one line; the model calls `load_skill` when it needs one.
 
-Editing tools are locked behind their skill, so the model can't edit before it has read the guide.
+A skill holds everything about its subject, reads and edits, so the tools sent on every request stay few. The model can't edit before it has read the guide.
 
-- **Always available:** `load_skill`, `tool_search` (user tools), `show_on_display`, and read-only tools: list and get for tools, automations, widgets, screens and state.
-- **On `load_skill`:** the guide comes back as the tool result, so it stays in the thread history. The loop records the skill on the thread and adds its tools to every later request.
-- **Loaded skills stay loaded** for the rest of the thread and are restored when it is reopened.
+- **Always available:** `load_skill`, `tool_search` (user tools), `show_on_display` and `read_state`. Nothing else: list and get tools for automations, tools, widgets and screens live in their skills.
+- A read tool can be in more than one skill: `list_tools` (which includes `llm_transform`, hidden from tool search) is in `automations` and will be in `integrations`.
+- **On `load_skill`:** the guide comes back as the tool result, so it stays in the thread history. The skill's tools are added from the next step of the same turn.
+- **Loaded skills stay loaded** for the rest of the thread and when it is reopened. They aren't stored separately: a thread's loaded skills are the `load_skill` calls in its history, and the loop rebuilds the tool list from them every step.
 - Builder tools don't use `tool_search`: it can surface one tool by keyword without its guide.
 
 | Skill          | Guide covers                                                                            | Tools cover                                                  |
 | -------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `integrations` | HTTP tool definition, namespaces, secret naming, OAuth and MCP setup steps              | tools, namespaces, connections (no secret values), tool test |
-| `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | automations, run now, state (read)                           |
+| `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | list, get, `list_tools`, create, update, delete, run now, `undo_changes` |
 | `layout`       | 800×480 monochrome design rules, template rules, grid, conditions                       | widgets, screens, placements, state (read), `preview_screen` |
 
-The web app can preload a skill and a focus object. "Edit with AI" on a widget starts a thread with `layout` loaded and that widget in context. It is the same agent.
+Planned: the web app can preload a skill and a focus object. "Edit with AI" on a widget starts a thread with `layout` loaded and that widget in context, by writing a `load_skill` call and its result into the new thread. It is the same agent.
 
 ### Showing content on the display
 
@@ -132,7 +134,7 @@ Agent edits apply immediately. Failed attempts must not pile up, so every turn c
 - Undo (`services/undo.py`) walks the journal backwards: delete what was created, restore what was changed or deleted. Restores keep the original id; a deleted screen comes back with its placements. Undoing a screen edit restores only the screen's own fields.
 - Undoing a created automation waits for a run in progress, then also removes its output key if that automation wrote it (the value's `source`). A restored automation is cycle-checked again and started if its inputs exist.
 - If an item was edited by hand after the turn, undo skips it and says so. Only user-editable fields count; run status and timestamps don't. A change that can't be put back (its screen is gone, its widget is placed by hand, it would make a trigger loop) is skipped the same way. Skipped changes stay pending and can be undone later.
-- The agent can undo its own turn's changes when an attempt fails, before trying again.
+- The agent can undo its own turn's changes when an attempt fails, before trying again (`undo_changes`, which comes with every skill that edits).
 - Not reversible: side effects of user tools (a sent email). Those need confirmation up front.
 
 ## Threads
@@ -146,8 +148,6 @@ thread_items   id, thread_id, turn_id, item (JSON, as sent to / received from th
 
 agent_changes  id, turn_id, seq, entity, entity_id, before (JSON), after (JSON), undone_at
 
-planned:
-threads.focus  optional preloaded skill + object
 ```
 
 - A turn runs as a background task, one at a time per thread. It keeps running if the browser disconnects, and can be stopped.
@@ -191,8 +191,8 @@ app/agent/
   turns.py       # runs turns as background tasks, streams their events
   prompt.py      # base instructions
   user_tools.py  # the user's tools as deferred namespaces + tool_search
-  tools/         # agent tool declarations, grouped by skill
-  skills/        # one guide (.md) + tool list per skill
+  tools/         # agent tool declarations: read.py (always on), one module per skill
+  skills/        # the skill list, `load_skill`, and one guide (.md) per skill
 app/llm/
   client.py      # complete() and respond() (tool calling, streaming); reports usage
   usage.py       # caller tagging, writes llm_calls rows, cost
@@ -201,7 +201,7 @@ app/api/
   usage.py
 ```
 
-`agent/skills/` doesn't exist yet. Tools, namespaces and connections still go straight from their routers to `db/`; they move into `services/` with the `integrations` skill.
+Tools, namespaces and connections still go straight from their routers to `db/`; they move into `services/` with the `integrations` skill.
 
 `services/` may import `runtime/`, `tools/`, `display/`, `auth/`, `db/` and `models/`. `agent/` may import `services/` and `llm/` as well. Only `api/` and `main.py` import `agent/`. Neither `services/` nor `agent/` imports `api/`.
 
@@ -209,8 +209,8 @@ app/api/
 
 1. Tool-calling client, usage recording, threads, the loop, SSE. **Done.**
 2. User tools via `tool_search` (the personal-agent case; the registry already exists). **Done**, except the confirm step for tools with side effects.
-3. Move router logic into `services/` (automations, widgets, screens, state), with the journal and undo. **Done**, except the agent's own undo tool, which comes with step 4.
-4. `automations` skill.
+3. Move router logic into `services/` (automations, widgets, screens, state), with the journal and undo. **Done.**
+4. Skill loading and the `automations` skill. **Done.** It can only use tools that exist (weather, `llm_transform`) until step 7.
 5. `layout` skill and `preview_screen`.
 6. `show_on_display` and the takeover screen.
 7. `integrations` skill (needs the HTTP executor and `auth/`).

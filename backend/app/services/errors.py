@@ -17,3 +17,9 @@ class TriggerCycle(ValueError):
             "these automations would trigger each other forever: " + " → ".join(cycle)
         )
         self.cycle = cycle
+
+
+class UnknownTool(ValueError):
+    def __init__(self, name: str):
+        super().__init__(f"no tool named {name!r}")
+        self.name = name

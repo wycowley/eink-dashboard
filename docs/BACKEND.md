@@ -18,7 +18,7 @@ backend/
     runtime/         # scheduler loop, automation executor
     llm/             # LLM client, usage recording, judge
     services/        # shared logic behind routers and agent tools, change journal, undo
-    agent/           # the agent loop and its tools; skills planned (see AGENTS.md)
+    agent/           # the agent loop, its tools and skills (see AGENTS.md)
     display/         # Playwright screenshot, change detection, e-ink driver (+ mock)
   tests/
 ```
@@ -40,7 +40,7 @@ backend/
     - `usage.py`: every provider call reports its tokens and duration here, tagged with its caller (agent turn or automation), and it writes them to `llm_calls` with a cost. `main.py` gives it the database and price table at startup.
     - later, the judge.
 - **`services/`** holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations), the per-turn change journal and undo. It raises its own errors (`services/errors.py`), never `HTTPException`. Routers are thin wrappers over it; reads with no logic (lists) may still go straight to `db/`. Tools, namespaces and connections move in with the `integrations` skill.
-- **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, and hand-declared agent tools. Loadable skills and the tools that call `services/` are planned. Design: [AGENTS.md](AGENTS.md).
+- **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, hand-declared agent tools that call `services/`, and loadable skills (`automations` so far). Design: [AGENTS.md](AGENTS.md).
 - **`display/`** turns a screen plus current state into pixels on the panel:
     - Playwright screenshots the backend's render route (see [Rendering](#rendering)) at 800×480 in black and white.
     - Change detection compares the result with the last push and skips the push if it's unchanged.

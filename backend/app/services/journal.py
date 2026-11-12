@@ -1,5 +1,5 @@
 """The per-turn change journal. Mutating services take an optional `Journal`: the
-agent passes its turn's, the API passes none. Undo is planned (build step 5)."""
+agent passes its turn's, the API passes none. Undo: `undo.py`."""
 
 from typing import Any
 

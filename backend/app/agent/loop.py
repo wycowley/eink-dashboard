@@ -8,6 +8,7 @@ from app.db.database import Database
 from app.llm.client import LLMProvider
 
 from .prompt import INSTRUCTIONS, STEP_LIMIT
+from .skills import loaded_skills
 from .tools import AgentTool, ToolContext
 from .user_tools import UserTools
 
@@ -48,12 +49,6 @@ async def run_turn(
     user_tools: UserTools | None = None,
 ) -> None:
     """Every item is saved as it happens, so a failed turn keeps what it did."""
-    by_name = {tool.name: tool for tool in tools}
-    # What the model is told about each tool it may call.
-    definitions = [tool.definition() for tool in tools]
-    if user_tools:
-        definitions += user_tools.definitions
-
     history = close_dangling_calls([i.item for i in await threads.list_items(db, thread_id)])
 
     async def add(items: list[dict[str, Any]]) -> None:
@@ -66,6 +61,15 @@ async def run_turn(
     await add([{"role": "user", "content": message}])
 
     for _ in range(max_steps):
+        # Rebuilt every step: a skill loaded in one step adds its tools to the next.
+        by_name = {tool.name: tool for tool in tools}
+        for skill in loaded_skills(history):
+            by_name.update({tool.name: tool for tool in skill.tools})
+        # What the model is told about each tool it may call.
+        definitions = [tool.definition() for tool in by_name.values()]
+        if user_tools:
+            definitions += user_tools.definitions
+
         response = await llm.respond(
             instructions=INSTRUCTIONS, input=list(history), tools=definitions, on_text=on_text
         )

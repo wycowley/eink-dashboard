@@ -68,7 +68,7 @@ def test_automations(client):
     body = {
         "name": "weather",
         "schedule": {"kind": "interval", "every_seconds": 600},
-        "tool": "forecast",
+        "tool": "weather",
         "output_key": "weather.today",
     }
     a = client.post("/api/automations", json=body).json()
@@ -77,11 +77,11 @@ def test_automations(client):
     updated = client.put(f"/api/automations/{a['id']}", json=body | {"enabled": False}).json()
     assert updated["enabled"] is False
     assert client.get("/api/automations", params={"enabled_only": True}).json() == []
-    # "forecast" doesn't exist: the run is recorded as an error, not a 500.
+    # Weather has no connection: the run is recorded as an error, not a 500.
     ran = client.post(f"/api/automations/{a['id']}/run")
     assert ran.status_code == 200
     assert ran.json()["last_run_status"] == "error"
-    assert "no tool named 'forecast'" in ran.json()["last_error"]
+    assert "has no connection" in ran.json()["last_error"]
     assert client.delete(f"/api/automations/{a['id']}").status_code == 204
     assert client.get(f"/api/automations/{a['id']}").status_code == 404
 

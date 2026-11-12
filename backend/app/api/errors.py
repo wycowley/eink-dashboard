@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from app.db.namespaces import NamespaceInUse
 from app.db.placements import UnknownWidget
 from app.db.widgets import WidgetInUse
-from app.services.errors import NotFound, TriggerCycle
+from app.services.errors import NotFound, TriggerCycle, UnknownTool
 
 # Starlette renamed the 422 constant across versions.
 UNPROCESSABLE = 422
@@ -58,6 +58,10 @@ def register(app: FastAPI) -> None:
 
     @app.exception_handler(TriggerCycle)
     async def _trigger_cycle(_: Request, exc: TriggerCycle) -> JSONResponse:
+        return _error(UNPROCESSABLE, str(exc))
+
+    @app.exception_handler(UnknownTool)
+    async def _unknown_tool(_: Request, exc: UnknownTool) -> JSONResponse:
         return _error(UNPROCESSABLE, str(exc))
 
     @app.exception_handler(ValidationError)

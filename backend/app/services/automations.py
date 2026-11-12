@@ -1,13 +1,13 @@
 """Automations. Run status fields (`status`, `last_run_*`) are written by the runtime, not here."""
 
-from app.db import automations, state
+from app.db import automations, state, tools
 from app.db.database import Database
 from app.models import Automation, AutomationCreate
-from app.models.automation import OnChangeSchedule
+from app.models.automation import AutomationPatch, OnChangeSchedule
 from app.runtime.scheduler import Runner, can_trigger
 from app.runtime.triggers import find_cycle
 
-from .errors import NotFound, TriggerCycle
+from .errors import NotFound, TriggerCycle, UnknownTool
 from .journal import Journal, record
 
 
@@ -15,6 +15,11 @@ async def check_no_cycle(db: Database, data: AutomationCreate, replacing: str | 
     existing = await automations.list_all(db)
     if cycle := find_cycle(data, existing, replacing=replacing):
         raise TriggerCycle(cycle)
+
+
+async def check_tool_exists(db: Database, name: str) -> None:
+    if await tools.get_by_name(db, name) is None:
+        raise UnknownTool(name)
 
 
 async def start_if_inputs_exist(db: Database, runner: Runner, automation: Automation) -> None:
@@ -37,6 +42,7 @@ async def get(db: Database, automation_id: str) -> Automation:
 async def create(
     db: Database, runner: Runner, data: AutomationCreate, *, journal: Journal | None = None
 ) -> Automation:
+    await check_tool_exists(db, data.tool)
     await check_no_cycle(db, data, replacing=None)
     automation = await automations.create(db, data)
     await record(journal, "automation", automation.id, None, automation)
@@ -54,6 +60,7 @@ async def update(
 ) -> Automation:
     """Full replace of the user-editable fields (including `enabled`)."""
     before = await get(db, automation_id)
+    await check_tool_exists(db, data.tool)
     await check_no_cycle(db, data, replacing=automation_id)
     automation = await automations.update(db, automation_id, data)
     if automation is None:
@@ -61,6 +68,22 @@ async def update(
     await record(journal, "automation", automation_id, before, automation)
     await start_if_inputs_exist(db, runner, automation)
     return automation
+
+
+async def patch(
+    db: Database,
+    runner: Runner,
+    automation_id: str,
+    changes: AutomationPatch,
+    *,
+    journal: Journal | None = None,
+) -> Automation:
+    """Change only the fields set in `changes`."""
+    current = await get(db, automation_id)
+    fields = current.model_dump(include=set(AutomationCreate.model_fields))
+    fields.update(changes.model_dump(exclude_unset=True))
+    data = AutomationCreate.model_validate(fields)
+    return await update(db, runner, automation_id, data, journal=journal)
 
 
 async def delete(db: Database, automation_id: str, *, journal: Journal | None = None) -> None:

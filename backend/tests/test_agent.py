@@ -6,10 +6,11 @@ from fastapi.testclient import TestClient
 
 from app.agent import turns as agent_turns
 from app.agent.loop import INTERRUPTED, close_dangling_calls, run_turn
-from app.agent.tools import BASE_TOOLS, AgentTool, ToolContext
+from app.agent.tools import AgentTool, ToolContext
+from app.agent.turns import BASE_TOOLS
 from app.agent.user_tools import load_user_tools
 from app.config import ModelPrice, Settings
-from app.db import automations, connections, llm_calls, secrets, state, threads, tools
+from app.db import agent_changes, automations, connections, llm_calls, secrets, state, threads, tools
 from app.llm import usage
 from app.llm.client import LLMResponse
 from app.llm.usage import Caller, Usage
@@ -17,6 +18,8 @@ from app.main import create_app
 from app.models import AutomationCreate, ConnectionCreate, ThreadCreate, WidgetCreate
 from app.models.common import Model
 from app.runtime import executor
+from app.runtime.scheduler import Runner
+from app.services.journal import Journal
 from app.services import widgets as widget_service
 from app.tools import base as tool_registry
 
@@ -714,3 +717,140 @@ async def test_openai_failed_response_is_an_error_and_still_recorded(recorded, m
 
     by_day = await llm_calls.by_day(recorded, days=1)
     assert by_day[0].calls == 1
+
+
+# --- skills and the automations skill ------------------------------------------
+
+
+def _names(llm_call):
+    return [t["name"] for t in llm_call["tools"] if t["type"] == "function"]
+
+
+async def _skill_turn(db, llm, thread=None):
+    """A turn with the real base tools, a runner and a journal."""
+    runner = Runner(db)
+    thread = thread or await threads.create(db, ThreadCreate())
+    turn = await threads.start_turn(db, thread.id)
+    events = []
+
+    async def emit(event):
+        events.append(event)
+
+    await run_turn(
+        db=db, llm=llm, thread_id=thread.id, turn_id=turn.id, message="go",
+        tools=BASE_TOOLS, ctx=ToolContext(db=db, runner=runner, journal=Journal(db, turn.id)),
+        emit=emit, max_steps=10,
+    )
+    await runner.drain()
+    return thread, turn, [e for e in events if e["type"] == "tool_result"]
+
+
+WEATHER_AUTOMATION = {
+    "name": "Weather",
+    "schedule": {"kind": "interval", "every_seconds": 1800},
+    "tool": "weather",
+    "inputs": {"location": "Provo"},
+    "output_key": "weather.today",
+}
+
+
+async def test_skill_tools_are_locked_until_loaded(db):
+    llm = FakeLLM(
+        call("create_automation", WEATHER_AUTOMATION, "c1"),
+        call("load_skill", {"name": "automations"}, "c2"),
+        text("Ready."),
+    )
+    thread, _, results = await _skill_turn(db, llm)
+
+    assert (results[0]["ok"], results[0]["output"]) == (False, "no tool named 'create_automation'")
+    assert results[1]["ok"] and "llm_transform" in results[1]["output"]
+    assert _names(llm.calls[1]) == ["read_state", "load_skill"]
+    assert {"create_automation", "list_automations", "list_tools"} <= set(_names(llm.calls[2]))
+
+    # Reopened later: still loaded.
+    llm = FakeLLM(text("Hi again."))
+    await _skill_turn(db, llm, thread=thread)
+    assert "create_automation" in _names(llm.calls[0])
+
+
+async def test_unknown_skill(db):
+    llm = FakeLLM(call("load_skill", {"name": "cooking"}), text("Oops."))
+    _, _, results = await _skill_turn(db, llm)
+    assert not results[0]["ok"] and "automations" in results[0]["output"]
+    assert "create_automation" not in _names(llm.calls[1])
+
+
+async def test_agent_builds_runs_and_edits_an_automation(db, weather):
+    llm = FakeLLM(
+        call("load_skill", {"name": "automations"}, "c1"),
+        call("list_tools", {}, "c2"),
+        call("create_automation", WEATHER_AUTOMATION, "c3"),
+        text("Created."),
+    )
+    thread, turn, results = await _skill_turn(db, llm)
+    assert {"weather", "llm_transform"} <= {t["name"] for t in json.loads(results[1]["output"])}
+    created = json.loads(results[2]["output"])
+
+    llm = FakeLLM(
+        call("run_automation", {"id": created["id"]}, "c4"),
+        call("update_automation", {"id": created["id"], "changes": {"enabled": False}}, "c5"),
+        call("list_automations", {}, "c6"),
+        text("Paused."),
+    )
+    _, turn2, results = await _skill_turn(db, llm, thread=thread)
+
+    ran = json.loads(results[0]["output"])
+    assert (ran["status"], ran["output_key"]) == ("ok", "weather.today")
+    assert json.loads(ran["value"])["location_name"] == "Provo"
+    updated = json.loads(results[1]["output"])
+    assert (updated["enabled"], updated["inputs"]) == (False, {"location": "Provo"})
+    [listed] = json.loads(results[2]["output"])
+    assert (listed["name"], listed["last_run_status"]) == ("Weather", "ok")
+
+    assert [c.kind for c in await agent_changes.list_for_turn(db, turn.id)] == ["created"]
+    assert [c.kind for c in await agent_changes.list_for_turn(db, turn2.id)] == ["changed"]
+
+
+async def test_agent_undoes_its_own_failed_attempt(db):
+    # No weather connection, so the run fails.
+    llm = FakeLLM(
+        call("load_skill", {"name": "automations"}, "c1"),
+        call("create_automation", WEATHER_AUTOMATION, "c2"),
+        call("run_automation", {"id": "?"}, "c3"),
+        call("undo_changes", {}, "c4"),
+        text("That didn't work."),
+    )
+
+    async def respond(**kwargs):
+        # Fill in the id the create call returned.
+        if len(llm.responses) == 3:
+            created = json.loads(kwargs["input"][-1]["output"])
+            llm.responses[0] = call("run_automation", {"id": created["id"]}, "c3")
+        return await FakeLLM.respond(llm, **kwargs)
+
+    llm_with_id = type("LLM", (), {"respond": staticmethod(respond)})
+    _, turn, results = await _skill_turn(db, llm_with_id)
+
+    ran = json.loads(results[2]["output"])
+    assert ran["status"] == "error" and "value" not in ran
+    assert json.loads(results[3]["output"]) == {
+        "undone": ["created automation 'Weather'"], "skipped": []
+    }
+    assert await automations.list_all(db) == []
+    assert await agent_changes.list_for_turn(db, turn.id, include_undone=False) == []
+
+
+async def test_automation_needs_an_existing_tool(db):
+    llm = FakeLLM(
+        call("load_skill", {"name": "automations"}, "c1"),
+        call("create_automation", {**WEATHER_AUTOMATION, "tool": "wether"}, "c2"),
+        text("Oops."),
+    )
+    _, _, results = await _skill_turn(db, llm)
+    assert (results[1]["ok"], results[1]["output"]) == (False, "UnknownTool: no tool named 'wether'")
+    assert await automations.list_all(db) == []
+
+
+def test_api_rejects_an_automation_with_an_unknown_tool(client):
+    resp = client.post("/api/automations", json={**WEATHER_AUTOMATION, "tool": "wether"})
+    assert resp.status_code == 422
