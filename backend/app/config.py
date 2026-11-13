@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -25,6 +26,8 @@ class Settings(BaseSettings):
     db_filename: str = "dashboard.db"
 
     min_refresh_seconds: int = 60
+    # Gray levels the panel can show, black and white included.
+    panel_gray_levels: Literal[2, 4] = 4
 
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0

@@ -1,22 +1,25 @@
-"""The rendered screen as an HTML page. Mounted at `/render`, not under `/api`."""
+"""The rendered screen as an HTML page or a PNG. Mounted at `/render`, not under `/api`."""
 
 from fastapi import APIRouter
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 
 from app.display.render import render_screen
+from app.display.screenshot import take_screenshot
 from app.services import screens as service
 
-from .deps import DB
+from .deps import DB, AppSettings
 
 router = APIRouter(prefix="/render", tags=["render"])
 
-# No scripts; the only network access is https images.
-_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; font-src data:"
-    ),
-    "Cache-Control": "no-store",
-}
+_HEADERS = {"Cache-Control": "no-store"}
+
+
+@router.get("/{screen_id}.png")
+async def render_image(db: DB, settings: AppSettings, screen_id: str) -> Response:
+    """The screen as the panel shows it."""
+    screen = await service.get(db, screen_id)
+    shot = await take_screenshot(await render_screen(db, screen), settings.panel_gray_levels)
+    return Response(shot.png, media_type="image/png", headers=_HEADERS)
 
 
 @router.get("/{screen_id}", response_class=HTMLResponse)

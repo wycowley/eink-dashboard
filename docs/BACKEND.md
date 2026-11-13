@@ -19,7 +19,7 @@ backend/
     llm/             # LLM client, usage recording, judge
     services/        # shared logic behind routers and agent tools, change journal, undo
     agent/           # the agent loop, its tools and skills (see AGENTS.md)
-    display/         # screen → HTML (built), Playwright screenshot, change detection, e-ink driver (+ mock)
+    display/         # screen → HTML → panel PNG (built); change detection, e-ink driver (+ mock)
   tests/
 ```
 
@@ -41,9 +41,9 @@ backend/
     - later, the judge.
 - **`services/`** holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations), the per-turn change journal and undo. It raises its own errors (`services/errors.py`), never `HTTPException`. Routers are thin wrappers over it; reads with no logic (lists) may still go straight to `db/`. Tools, namespaces and connections move in with the `integrations` skill.
 - **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, hand-declared agent tools that call `services/`, and loadable skills (`automations` so far). Design: [AGENTS.md](AGENTS.md).
-- **`display/`** turns a screen plus current state into pixels on the panel. Only the first item is built:
+- **`display/`** turns a screen plus current state into pixels on the panel. The first two items are built:
     - `render.py` turns a screen and current state into the HTML page; `conditions.py` evaluates state conditions.
-    - Playwright screenshots the backend's render route (see [Rendering](#rendering)) at 800×480 in black and white.
+    - `screenshot.py` loads that page in Chromium (Playwright) at 800×480 and reduces the screenshot to the panel's gray levels (see [Rendering](#rendering)).
     - Change detection compares the result with the last push and skips the push if it's unchanged.
     - A driver interface has two implementations: the real e-ink driver, and a mock that writes a PNG to disk so you can develop off the Pi.
 
@@ -121,14 +121,15 @@ Built: `display/render.py` and the route in `api/render.py` (mounted at `/render
 - **Missing state renders as nothing**, so a widget whose automation hasn't run yet is blank, not broken.
 - **A template that fails** becomes a dashed box with the error; the other widgets still render.
 - **Each widget is in its own shadow root**, so one widget's CSS can't affect another.
-- **The response's Content-Security-Policy** blocks scripts and all network access except `https:` images, so a template can show a picture whose URL is in state (`<img src="{{ state["music.now"].art_url }}">`). A template could leak state through an image URL; a backend image proxy would close that and isn't built.
-- **Planned:** dithering when the screenshot is converted to 1-bit (so photos survive), a built-in icon set templates use by name (with the `layout` skill), and later user uploads served from the backend.
+- **The page's Content-Security-Policy** (a `<meta>` tag, so it also applies in the screenshot) blocks scripts and all network access except `https:` images, so a template can show a picture whose URL is in state (`<img src="{{ state["music.now"].art_url }}">`). A template could leak state through an image URL; a backend image proxy would close that and isn't built.
+- **Planned:** a built-in icon set templates use by name (with the `layout` skill), and later user uploads served from the backend.
 
 - A widget can't be deleted while a screen places it.
 - Placements are edited one at a time (`db/placements.py`); replacing the whole layout is a separate operation. Updating a screen never touches its placements.
 
 - **Preview:** the web app (the built Angular app, served by the same FastAPI server) shows `/render/{screen_id}` in an iframe.
-- **Display:** Playwright loads the same URL, takes a screenshot, converts it to 1-bit, and hands it to the driver. The preview and the panel are always the same page.
+- **Panel image:** `GET /render/{screen_id}.png` (`display/screenshot.py`) loads the same page in Chromium and returns a PNG reduced to the panel's gray levels (`EINK_PANEL_GRAY_LEVELS`, 2 or 4, default 4). Each pixel goes to its nearest level so text edges stay sharp, except inside `<img>` elements, which are dithered so photos keep their shading. The display loop (not built) will hand this image to the driver. 503 if Chromium isn't installed (`playwright install chromium`).
+- **Overflow:** the screenshot also reports which placements' content doesn't fit their box, for the agent's `preview_screen`.
 - **Templates** are sandboxed: inline CSS, no JS, no external assets other than `https:` images.
 - **Route order:** register `/render/...` and `/api/...` before the SPA's catch-all.
-- **Browser per render:** Chromium is started for a screenshot and closed after, so it holds no memory between refreshes.
+- **Browser per render:** Chromium is started for a screenshot and closed after, one at a time, so it holds no memory between refreshes. A slow image is given 10 seconds, then the page is captured without it.

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.db.namespaces import NamespaceInUse
 from app.db.placements import UnknownWidget
 from app.db.widgets import WidgetInUse
+from app.display.screenshot import BrowserUnavailable
 from app.services.errors import NotFound, TriggerCycle, UnknownTool
 
 # Starlette renamed the 422 constant across versions.
@@ -55,6 +56,10 @@ def register(app: FastAPI) -> None:
     @app.exception_handler(NotFound)
     async def _not_found(_: Request, exc: NotFound) -> JSONResponse:
         return _error(status.HTTP_404_NOT_FOUND, str(exc))
+
+    @app.exception_handler(BrowserUnavailable)
+    async def _browser_unavailable(_: Request, exc: BrowserUnavailable) -> JSONResponse:
+        return _error(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc))
 
     @app.exception_handler(TriggerCycle)
     async def _trigger_cycle(_: Request, exc: TriggerCycle) -> JSONResponse:

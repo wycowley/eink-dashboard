@@ -1,8 +1,11 @@
+import io
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.display.conditions import holds
+from app.display.screenshot import BrowserUnavailable, take_screenshot, to_panel_image
 from app.main import create_app
 from app.models import StateCondition
 
@@ -36,8 +39,7 @@ def test_renders_state_into_a_placed_widget(client):
 
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/html")
-    csp = resp.headers["content-security-policy"]
-    assert "default-src 'none'" in csp and "img-src https: data:" in csp
+    assert "default-src 'none'" in resp.text and "img-src https: data:" in resp.text
     assert "left:10px;top:20px;width:300px;height:100px" in resp.text
     # State values are escaped.
     assert "<p>61° &lt;b&gt;mild&lt;/b&gt; 300x100</p>" in resp.text
@@ -100,3 +102,73 @@ def test_conditions_on_a_missing_key():
     assert not holds(StateCondition(key="n", op="eq", value=None), state)
     assert holds(StateCondition(key="n", op="ne", value=5), state)
     assert not holds(StateCondition(key="n", op="gt", value=5), state)
+
+
+def _values(image):
+    return {value for _, value in image.getcolors()}
+
+
+def test_panel_image_is_one_bit():
+    from PIL import Image
+
+    source = io.BytesIO()
+    Image.linear_gradient("L").convert("RGB").save(source, format="PNG")
+    png = to_panel_image(source.getvalue(), image_boxes=[(0, 96, 128, 160)])
+    image = Image.open(io.BytesIO(png))
+
+    assert image.mode == "1" and image.size == (256, 256)
+    # Inside an image box mid-grays are dithered; elsewhere each pixel is thresholded.
+    assert _values(image.crop((0, 112, 128, 120))) == {0, 255}
+    assert _values(image.crop((128, 112, 256, 120))) == {0}
+    assert _values(image.crop((128, 200, 256, 208))) == {255}
+
+
+def test_panel_image_with_four_grays():
+    from PIL import Image
+
+    source = io.BytesIO()
+    Image.linear_gradient("L").save(source, format="PNG")
+    png = to_panel_image(source.getvalue(), image_boxes=[(0, 96, 128, 104)], levels=4)
+    image = Image.open(io.BytesIO(png))
+
+    assert _values(image) == {0, 85, 170, 255}
+    # Outside image boxes a row of one gray stays one gray.
+    assert _values(image.crop((128, 100, 256, 101))) == {85}
+    assert len(_values(image.crop((0, 96, 128, 104)))) > 1
+
+
+def test_screenshot_png_and_overflow(client):
+    from PIL import Image
+
+    fits = _widget(client, "fits", "<p>hello</p>")
+    spills = _widget(client, "spills", '<div style="height: 500px">tall</div>')
+    screen = client.post(
+        "/api/screens",
+        json={"name": "home", "placements": [_box(fits), _box(spills, y=200)]},
+    ).json()
+    try:
+        resp = client.get(f"/render/{screen['id']}.png")
+    except BrowserUnavailable:
+        pytest.skip("Chromium isn't installed")
+    if resp.status_code == 503:
+        pytest.skip("Chromium isn't installed")
+
+    assert resp.status_code == 200 and resp.headers["content-type"] == "image/png"
+    image = Image.open(io.BytesIO(resp.content))
+    assert image.size == (800, 480)
+    assert 0 in _values(image) and _values(image) <= {0, 85, 170, 255}
+
+
+async def test_screenshot_reports_overflowing_placements():
+    html = (
+        '<body style="margin:0">'
+        '<div class="placement" data-placement="a" style="position:absolute;overflow:hidden;width:100px;height:50px">'
+        '<template shadowrootmode="open"><div style="height:500px">tall</div></template></div>'
+        '<div class="placement" data-placement="b" style="position:absolute;overflow:hidden;top:60px;width:100px;height:50px">'
+        '<template shadowrootmode="open">ok</template></div></body>'
+    )
+    try:
+        shot = await take_screenshot(html)
+    except BrowserUnavailable:
+        pytest.skip("Chromium isn't installed")
+    assert shot.overflowing == ["a"]

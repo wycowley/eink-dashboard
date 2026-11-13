@@ -7,7 +7,7 @@ interface ScreenSummary {
   name: string;
 }
 
-/** Bare-bones preview for testing: pick a screen, see `/render/{id}` in an iframe. */
+/** Bare-bones preview for testing: the panel image, and the HTML page it is taken from. */
 @Component({
   selector: 'app-screen-preview',
   template: `
@@ -26,6 +26,9 @@ interface ScreenSummary {
       </div>
       <div class="preview">
         @if (src(); as url) {
+          <div class="muted small">Panel image (what the display shows)</div>
+          <img alt="Panel image" width="800" height="480" [src]="imageSrc()" />
+          <div class="muted small">HTML page</div>
           <iframe title="Screen preview" sandbox width="800" height="480" [src]="url"></iframe>
         } @else {
           <span class="muted small">
@@ -36,8 +39,8 @@ interface ScreenSummary {
     </section>
   `,
   styles: `
-    .preview { padding: 12px; overflow: auto; }
-    .preview iframe { display: block; border: 1px solid #000; background: #fff; }
+    .preview { display: flex; flex-direction: column; gap: 6px; padding: 12px; overflow: auto; }
+    .preview iframe, .preview img { display: block; flex: none; border: 1px solid #000; background: #fff; }
   `,
 })
 export class ScreenPreview {
@@ -54,6 +57,10 @@ export class ScreenPreview {
     const url = `/render/${encodeURIComponent(id)}?v=${this.version()}`;
     return this.sanitizer.bypassSecurityTrustResourceUrl(url);
   });
+
+  protected readonly imageSrc = computed(
+    () => `/render/${encodeURIComponent(this.screenId() ?? '')}.png?v=${this.version()}`,
+  );
 
   constructor() {
     this.reload();

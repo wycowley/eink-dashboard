@@ -22,10 +22,14 @@ from .conditions import holds
 # Missing state renders as nothing instead of failing the widget.
 _env = SandboxedEnvironment(autoescape=True, undefined=ChainableUndefined)
 
+# No scripts; the only network access is https images.
+_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; font-src data:"
+
 _PAGE = """<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>{title}</title>
 <style>
   html, body {{ margin: 0; padding: 0; }}
@@ -82,7 +86,7 @@ def render_page(screen: Screen, widgets: dict[str, Widget], state: dict[str, Any
         if placement.widget_id in widgets and holds(placement.when, state)
     )
     return _PAGE.format(
-        title=escape(screen.name), width=PANEL_WIDTH, height=PANEL_HEIGHT, body=body
+        title=escape(screen.name), csp=_CSP, width=PANEL_WIDTH, height=PANEL_HEIGHT, body=body
     )
 
 
