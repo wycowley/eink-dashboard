@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import Field
 
-from app.db import automations, namespaces, state, tools
+from app.db import automations, state
 from app.models import AutomationCreate
 from app.models.automation import AutomationPatch
 from app.models.common import Model
@@ -38,20 +38,6 @@ async def _list_automations(ctx: ToolContext, data: NoInput) -> list[dict[str, A
 
 async def _get_automation(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
     return (await service.get(ctx.db, data.id)).model_dump(mode="json")
-
-
-async def _list_tools(ctx: ToolContext, data: NoInput) -> list[dict[str, Any]]:
-    namespace_names = {n.id: n.name for n in await namespaces.list_all(ctx.db)}
-    return [
-        {
-            "name": t.name,
-            "description": t.description,
-            "namespace": namespace_names.get(t.namespace_id),
-            "input_schema": t.input_schema,
-            "output_schema": t.output_schema,
-        }
-        for t in await tools.list_all(ctx.db)
-    ]
 
 
 async def _create(ctx: ToolContext, data: AutomationCreate) -> dict[str, Any]:
@@ -115,15 +101,6 @@ AUTOMATION_TOOLS = [
         description="One automation in full, including the inputs it passes to its tool.",
         input_model=IdInput,
         handler=_get_automation,
-    ),
-    AgentTool(
-        name="list_tools",
-        description=(
-            "List every tool an automation can call, with the inputs it takes and the "
-            "shape of what it returns. Includes `llm_transform`."
-        ),
-        input_model=NoInput,
-        handler=_list_tools,
     ),
     AgentTool(
         name="create_automation",

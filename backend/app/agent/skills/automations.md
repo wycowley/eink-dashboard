@@ -5,8 +5,8 @@ An automation is a trigger plus **one** tool call. Its result is always written 
 ## Fields
 
 - `name`: short and plain, e.g. "Weather in Provo". `description`: one sentence, optional.
-- `tool`: a tool name from `list_tools`. Call `list_tools` first; never guess a name or its inputs.
-- `inputs`: the tool's inputs, matching its input schema. Any value, at any depth, can be `{"$state": "<key>"}` to pass in a state value.
+- `tool`: the name of one of the user's tools. Find it with tool search; never guess a name or its inputs. The description search shows ends with what the tool returns. `llm_transform` is not in search: see below.
+- `inputs`: the tool's inputs, matching the parameters search shows. Any value, at any depth, can be `{"$state": "<key>"}` to pass in a state value.
 - `output_key`: where the result goes. Lowercase dotted names: `weather.today`, `email.latest`, `email.summary`. One automation per key; don't reuse a key another automation writes.
 - `schedule`, one of:
   - `{"kind": "interval", "every_seconds": 1800}`: on a timer. Minimum 60.
@@ -31,6 +31,8 @@ summarize emails  on_change [email.latest]  → email.summary
 Automations that would trigger each other in a loop are rejected.
 
 ## llm_transform
+
+A tool only automations can use: it runs a language model over data and returns `{"text": "..."}`. Inputs: `prompt` (what to do with the data), `data` (any value, usually `{"$state": "<key>"}`) and optional `max_chars` (enforced length limit).
 
 Use it to summarize, shorten, rewrite or pick things out of data already in state. Every run costs money, so:
 

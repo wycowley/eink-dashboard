@@ -230,6 +230,8 @@ async def test_user_tools_are_deferred_namespaces_with_tool_search(db):
     (function,) = namespace["tools"]
     assert function["name"] == "weather" and function["defer_loading"] is True
     assert "location" in function["parameters"]["properties"]
+    # What it returns rides in the description.
+    assert "\nReturns: location_name (string), temperature (number)" in function["description"]
     # The agent is already an LLM.
     assert not user_tools.has("llm_transform")
 
@@ -765,7 +767,7 @@ async def test_skill_tools_are_locked_until_loaded(db):
     assert (results[0]["ok"], results[0]["output"]) == (False, "no tool named 'create_automation'")
     assert results[1]["ok"] and "llm_transform" in results[1]["output"]
     assert _names(llm.calls[1]) == ["read_state", "load_skill"]
-    assert {"create_automation", "list_automations", "list_tools"} <= set(_names(llm.calls[2]))
+    assert {"create_automation", "list_automations"} <= set(_names(llm.calls[2]))
 
     # Reopened later: still loaded.
     llm = FakeLLM(text("Hi again."))
@@ -783,13 +785,11 @@ async def test_unknown_skill(db):
 async def test_agent_builds_runs_and_edits_an_automation(db, weather):
     llm = FakeLLM(
         call("load_skill", {"name": "automations"}, "c1"),
-        call("list_tools", {}, "c2"),
         call("create_automation", WEATHER_AUTOMATION, "c3"),
         text("Created."),
     )
     thread, turn, results = await _skill_turn(db, llm)
-    assert {"weather", "llm_transform"} <= {t["name"] for t in json.loads(results[1]["output"])}
-    created = json.loads(results[2]["output"])
+    created = json.loads(results[1]["output"])
 
     llm = FakeLLM(
         call("run_automation", {"id": created["id"]}, "c4"),

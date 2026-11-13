@@ -4,6 +4,7 @@ import { ago } from '../../shared/relative-time';
 import { AdminStore } from './admin-store';
 import { AgentChat } from './agent/agent-chat';
 import { RequestConsole } from './console/request-console';
+import { ScreenPreview } from './screen-preview';
 import { AutomationsTab } from './tabs/automations-tab';
 import { ConnectionsTab } from './tabs/connections-tab';
 import { NamespacesTab } from './tabs/namespaces-tab';
@@ -16,6 +17,7 @@ type TabId = 'state' | 'automations' | 'tools' | 'connections' | 'namespaces';
   selector: 'app-admin',
   imports: [
     AgentChat,
+    ScreenPreview,
     RequestConsole,
     StateTab,
     AutomationsTab,

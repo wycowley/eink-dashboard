@@ -49,6 +49,7 @@ Two sets. Keep them separate in code.
 Everything in the tool registry (weather, calendar, MCP tools), loaded fresh at the start of each turn by `agent/user_tools.py`. Sent as Responses API `namespace` entries with `defer_loading: true` plus hosted `tool_search`, as already planned in [BACKEND.md](BACKEND.md#tools). The loop runs them through the executor's `call_tool`, which injects secrets and scrubs them from errors; the model never sees secret values.
 
 - `llm_transform` is left out: the agent is already an LLM.
+- A function definition has no field for what a tool returns, so each description ends with a `Returns:` line built from the tool's output schema (top-level fields and types).
 - A call that arrives with a namespace goes to a user tool; one without goes to an agent tool.
 - A user tool call has the same timeout as an automation run.
 
@@ -97,7 +98,7 @@ A skill is a markdown guide plus a list of agent tools, both in `agent/skills/`.
 A skill holds everything about its subject, reads and edits, so the tools sent on every request stay few. The model can't edit before it has read the guide.
 
 - **Always available:** `load_skill`, `tool_search` (user tools), `show_on_display` and `read_state`. Nothing else: list and get tools for automations, tools, widgets and screens live in their skills.
-- A read tool can be in more than one skill: `list_tools` (which includes `llm_transform`, hidden from tool search) is in `automations` and will be in `integrations`.
+- There is no tool that lists every user tool: that would undo what tool search is for. Skills find tools through `tool_search` like any other request. `llm_transform`, hidden from search, is described in the `automations` guide.
 - **On `load_skill`:** the guide comes back as the tool result, so it stays in the thread history. The skill's tools are added from the next step of the same turn.
 - **Loaded skills stay loaded** for the rest of the thread and when it is reopened. They aren't stored separately: a thread's loaded skills are the `load_skill` calls in its history, and the loop rebuilds the tool list from them every step.
 - Builder tools don't use `tool_search`: it can surface one tool by keyword without its guide.
@@ -105,7 +106,7 @@ A skill holds everything about its subject, reads and edits, so the tools sent o
 | Skill          | Guide covers                                                                            | Tools cover                                                  |
 | -------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `integrations` | HTTP tool definition, namespaces, secret naming, OAuth and MCP setup steps              | tools, namespaces, connections (no secret values), tool test |
-| `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | list, get, `list_tools`, create, update, delete, run now, `undo_changes` |
+| `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | list, get, create, update, delete, run now, `undo_changes` |
 | `layout`       | 800×480 monochrome design rules, template rules, grid, conditions                       | widgets, screens, placements, state (read), `preview_screen` |
 
 Planned: the web app can preload a skill and a focus object. "Edit with AI" on a widget starts a thread with `layout` loaded and that widget in context, by writing a `load_skill` call and its result into the new thread. It is the same agent.

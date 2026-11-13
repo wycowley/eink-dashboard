@@ -14,6 +14,7 @@ from app.api import (
     errors,
     health,
     namespaces,
+    render,
     screens,
     state,
     threads,
@@ -50,7 +51,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scheduler = asyncio.create_task(
                 scheduler_loop(app.state.runner, settings.scheduler_tick_seconds)
             )
-        # TODO: start the Playwright browser here.
         try:
             yield
         finally:
@@ -78,8 +78,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         usage,
     ):
         app.include_router(module.router, prefix="/api")
-    # TODO: display router under /api, then /render, then mount the
-    # built Angular app (frontend/dist) last.
+    app.include_router(render.router)
+    # TODO: display router under /api, then mount the built Angular app
+    # (frontend/dist) last.
     return app
 
 

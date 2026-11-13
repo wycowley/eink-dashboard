@@ -15,6 +15,25 @@ from .tools.base import format_output
 HIDDEN = {"llm_transform"}
 
 
+def _type(schema: dict[str, Any]) -> str:
+    if "anyOf" in schema:
+        return " or ".join(_type(option) for option in schema["anyOf"])
+    kind = schema.get("type", "any")
+    if kind == "array" and isinstance(schema.get("items"), dict):
+        return f"array of {_type(schema['items'])}"
+    return kind
+
+
+def describe(description: str, output_schema: dict[str, Any]) -> str:
+    """A function definition has no place for what the tool returns, so the
+    description carries it: the top-level fields of the output schema."""
+    fields = output_schema.get("properties") or {}
+    if not fields:
+        return description
+    returns = ", ".join(f"{name} ({_type(schema)})" for name, schema in fields.items())
+    return f"{description}\nReturns: {returns}"
+
+
 class UserTools:
     def __init__(
         self, db: Database, definitions: list[dict[str, Any]], names: set[str], timeout: float
@@ -58,7 +77,7 @@ async def load_user_tools(db: Database, *, timeout: float) -> UserTools:
             {
                 "type": "function",
                 "name": tool.name,
-                "description": tool.description,
+                "description": describe(tool.description, tool.output_schema),
                 "parameters": tool.input_schema,
                 "strict": False,
                 "defer_loading": True,
