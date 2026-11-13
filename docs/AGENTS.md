@@ -1,6 +1,6 @@
 # Agents
 
-Design for the conversational agent. Status: **steps 1 to 4 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, read-only tools, calling the user's tools, the services layer, the change journal and undo, skill loading and the `automations` skill). The `layout` and `integrations` skills and `show_on_display` are not.
+Design for the conversational agent. Status: **steps 1 to 5 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, read-only tools, calling the user's tools, the services layer, the change journal and undo, skill loading, and the `automations` and `layout` skills). The `integrations` skill and `show_on_display` are not.
 
 ## Summary
 
@@ -79,7 +79,9 @@ Agent tools are shaped for tasks instead. Where the API shape doesn't fit, the a
 | `update_automation(id, changes)` | Partial update (`services.automations.patch`); the API's `PUT` is a full replace |
 | `run_automation(id)` | Returns the run status and the value written to state, so the model can check its work |
 | `edit_widget_template(id, old, new)` | Find-and-replace, so a small tweak doesn't re-emit the whole template |
-| `add_widget_to_screen(...)` | Creates the widget and its placement in one call |
+| `update_widget(id, changes)` | Partial update (`services.widgets.patch`); the API's `PUT` is a full replace |
+| `place_widget(...)` | Width and height default to the widget's default size |
+| `view_screen(id)` | The screen as text (see [Seeing a screen](#seeing-a-screen)); every layout edit returns it too |
 | `show_on_display(content, duration)` | A state write with an expiry (see below) |
 
 A few tools aren't data operations at all:
@@ -89,7 +91,6 @@ A few tools aren't data operations at all:
 | `load_skill(name)`                 | Returns the skill's guide and adds its tools to the next request                      |
 | `request_secret(connection, name)` | UI action: the web app shows a secure input. The model gets back "set" or "cancelled" |
 | `start_oauth(provider)`            | UI action: sign-in button. The model gets back the connection status                  |
-| `preview_screen(screen_id)`        | Returns the rendered 800×480 screenshot as an image so the model can check its layout |
 
 ## Skills
 
@@ -107,9 +108,37 @@ A skill holds everything about its subject, reads and edits, so the tools sent o
 | -------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `integrations` | HTTP tool definition, namespaces, secret naming, OAuth and MCP setup steps              | tools, namespaces, connections (no secret values), tool test |
 | `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | list, get, create, update, delete, run now, `undo_changes` |
-| `layout`       | 800×480 monochrome design rules, template rules, grid, conditions                       | widgets, screens, placements, state (read), `preview_screen` |
+| `layout`       | 800×480 four-gray design rules, template rules, grid, conditions                        | screens, widgets, placements, `view_screen`, `undo_changes` |
 
 Planned: the web app can preload a skill and a focus object. "Edit with AI" on a widget starts a thread with `layout` loaded and that widget in context, by writing a `load_skill` call and its result into the new thread. It is the same agent.
+
+### Seeing a screen
+
+The model checks its layout from a text summary, not an image: reading a picture is slower and a small model judges it poorly. `view_screen` returns the summary, and so does every tool that changes a screen, a placement or a placed widget, so the model sees the effect of each edit without another call.
+
+```
+Screen "Home" (83f3…), 800x480, enabled, priority 0, eligible always
+Placements, back to front:
+- placement 0f14…: widget "Weather" (790b…) at x=20 y=20, 440x220, z=0
+  shows: "52°F Clear Sky Provo · feels like 49° · 54% humidity"
+  reads state: weather.provo
+- placement 90bc…: widget "Next train" (a8b7…) at x=480 y=20, 300x80, z=0
+  shows: "Next train to Salt Lake Central, then 8:12 and 8:42"
+  PROBLEM: content is 300x105, larger than its 300x80 box, so it is cut off
+  reads state: train.next
+  PROBLEM: these state keys don't exist: train.next
+2 problem(s) to fix.
+```
+
+Built in `display/summary.py`:
+
+- Boxes, order and conditions come from the stored placements; a placement whose condition is false is listed as hidden.
+- Visible text and the content's real size are read from the page loaded in Chromium (`display/screenshot.py: measure`). No screenshot is taken.
+- Template errors and the state keys a template read come from the renderer.
+- Overlaps are computed from the boxes.
+- Lines marked `PROBLEM:` are what the guide tells the model to fix before finishing.
+
+Not built: returning the image as well, for judging looks. Add it only if the text proves insufficient.
 
 ### Showing content on the display
 
@@ -212,11 +241,11 @@ Tools, namespaces and connections still go straight from their routers to `db/`;
 2. User tools via `tool_search` (the personal-agent case; the registry already exists). **Done**, except the confirm step for tools with side effects.
 3. Move router logic into `services/` (automations, widgets, screens, state), with the journal and undo. **Done.**
 4. Skill loading and the `automations` skill. **Done.** It can only use tools that exist (weather, `llm_transform`) until step 7.
-5. `layout` skill and `preview_screen`.
+5. `layout` skill and `view_screen`. **Done.** Not yet tried against the live model. A built-in icon set is still to add.
 6. `show_on_display` and the takeover screen.
 7. `integrations` skill (needs the HTTP executor and `auth/`).
 
 ## Not now
 
-- **Judge:** not being built yet. When it is, it runs only on request, never automatically after `preview_screen`.
+- **Judge:** not being built yet. When it is, it runs only on request, never automatically after a layout edit.
 - **Code tools:** the agent writing sandboxed Python tools.

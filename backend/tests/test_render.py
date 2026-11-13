@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.display.conditions import holds
-from app.display.screenshot import BrowserUnavailable, take_screenshot, to_panel_image
+from app.display.screenshot import BrowserUnavailable, measure, to_panel_image
 from app.main import create_app
 from app.models import StateCondition
 
@@ -159,16 +159,18 @@ def test_screenshot_png_and_overflow(client):
     assert 0 in _values(image) and _values(image) <= {0, 85, 170, 255}
 
 
-async def test_screenshot_reports_overflowing_placements():
+async def test_measure_reads_text_and_content_size():
     html = (
         '<body style="margin:0">'
         '<div class="placement" data-placement="a" style="position:absolute;overflow:hidden;width:100px;height:50px">'
-        '<template shadowrootmode="open"><div style="height:500px">tall</div></template></div>'
+        '<template shadowrootmode="open"><style>p { margin: 0 }</style>'
+        '<div style="height:500px"><p>tall</p> <b>one</b></div></template></div>'
         '<div class="placement" data-placement="b" style="position:absolute;overflow:hidden;top:60px;width:100px;height:50px">'
         '<template shadowrootmode="open">ok</template></div></body>'
     )
     try:
-        shot = await take_screenshot(html)
+        measured = await measure(html)
     except BrowserUnavailable:
         pytest.skip("Chromium isn't installed")
-    assert shot.overflowing == ["a"]
+    assert (measured["a"].text, measured["a"].width, measured["a"].height) == ("tall one", 100, 500)
+    assert (measured["b"].text, measured["b"].height) == ("ok", 50)

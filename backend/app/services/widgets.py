@@ -3,6 +3,7 @@
 from app.db import widgets
 from app.db.database import Database
 from app.models import Widget, WidgetCreate
+from app.models.widget import WidgetPatch
 
 from .errors import NotFound
 from .journal import Journal, record
@@ -30,6 +31,15 @@ async def update(
         raise NotFound("widget", widget_id)
     await record(journal, "widget", widget_id, before, widget)
     return widget
+
+
+async def patch(
+    db: Database, widget_id: str, changes: WidgetPatch, *, journal: Journal | None = None
+) -> Widget:
+    current = await get(db, widget_id)
+    fields = current.model_dump(include=set(WidgetCreate.model_fields))
+    fields.update(changes.model_dump(exclude_unset=True))
+    return await update(db, widget_id, WidgetCreate.model_validate(fields), journal=journal)
 
 
 async def delete(db: Database, widget_id: str, *, journal: Journal | None = None) -> None:

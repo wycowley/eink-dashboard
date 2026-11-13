@@ -5,12 +5,14 @@ Chromium is started for each screenshot and closed after, one at a time.
 
 import asyncio
 import io
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from PIL import Image
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
-from playwright.async_api import async_playwright
+from playwright.async_api import Page, async_playwright
 
 from app.config import PANEL_HEIGHT, PANEL_WIDTH
 
@@ -19,11 +21,19 @@ LOAD_TIMEOUT_MS = 10_000
 # With 2 levels, darker than this is black. Above the midpoint so thin text keeps its weight.
 _THRESHOLD = 150
 
-# Ids of placements whose content doesn't fit its box.
-_FIND_OVERFLOW = """
-() => [...document.querySelectorAll('.placement')]
-  .filter((box) => box.scrollHeight > box.clientHeight || box.scrollWidth > box.clientWidth)
-  .map((box) => box.dataset.placement)
+# What each placement actually rendered: its visible text and content size.
+_MEASURE = """
+() => [...document.querySelectorAll('.placement')].map((box) => ({
+  id: box.dataset.placement,
+  text: [...(box.shadowRoot?.childNodes ?? [])]
+    .map((node) =>
+      node.nodeType === Node.TEXT_NODE ? node.textContent
+        : node.tagName === 'STYLE' ? ''
+        : node.innerText ?? node.textContent)
+    .join(' '),
+  width: box.scrollWidth,
+  height: box.scrollHeight,
+}))
 """
 
 # Visible boxes of the page's images: [left, top, right, bottom].
@@ -48,10 +58,11 @@ class BrowserUnavailable(RuntimeError):
 
 
 @dataclass(frozen=True)
-class Screenshot:
-    # Panel-size PNG holding only the panel's gray levels.
-    png: bytes
-    overflowing: list[str]
+class Measured:
+    text: str
+    # Size of the content, which may be larger than the placement's box.
+    width: int
+    height: int
 
 
 Box = tuple[int, int, int, int]
@@ -87,7 +98,9 @@ def _whole_pixels(boxes: list[list[float]]) -> list[Box]:
     return [b for b in rounded if b[2] > b[0] and b[3] > b[1]]
 
 
-async def take_screenshot(html: str, levels: int = 2) -> Screenshot:
+@asynccontextmanager
+async def _open(html: str) -> AsyncGenerator[Page, None]:
+    """The page loaded in a fresh Chromium, closed on exit."""
     async with _lock, async_playwright() as playwright:
         try:
             browser = await playwright.chromium.launch()
@@ -104,10 +117,24 @@ async def take_screenshot(html: str, levels: int = 2) -> Screenshot:
             except PlaywrightTimeout:
                 # A slow image: show the page without it.
                 pass
-            overflowing = await page.evaluate(_FIND_OVERFLOW)
-            image_boxes = _whole_pixels(await page.evaluate(_FIND_IMAGES))
-            png = await page.screenshot(type="png")
+            yield page
         finally:
             await browser.close()
-    panel = await asyncio.to_thread(to_panel_image, png, image_boxes, levels)
-    return Screenshot(png=panel, overflowing=overflowing)
+
+
+async def take_screenshot(html: str, levels: int = 2) -> bytes:
+    """The page as a panel-size PNG holding only the panel's gray levels."""
+    async with _open(html) as page:
+        image_boxes = _whole_pixels(await page.evaluate(_FIND_IMAGES))
+        png = await page.screenshot(type="png")
+    return await asyncio.to_thread(to_panel_image, png, image_boxes, levels)
+
+
+async def measure(html: str) -> dict[str, Measured]:
+    """What each placement rendered, by placement id."""
+    async with _open(html) as page:
+        found = await page.evaluate(_MEASURE)
+    return {
+        m["id"]: Measured(text=" ".join(m["text"].split()), width=m["width"], height=m["height"])
+        for m in found
+    }

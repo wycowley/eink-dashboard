@@ -4,6 +4,7 @@ Widget templates get `state` (values by state key), `width`, `height` and `now`.
 Each widget sits in its own shadow root, so its CSS can't touch other widgets.
 """
 
+from dataclasses import dataclass, field
 from datetime import datetime
 from html import escape
 from typing import Any
@@ -56,19 +57,61 @@ _ERROR_STYLE = (
 )
 
 
-def render_widget(widget: Widget, state: dict[str, Any], width: int, height: int) -> str:
-    """The widget's HTML, or an error box if its template fails."""
+class _RecordingState(dict):
+    """State values that remember which keys a template asked for."""
+
+    def __init__(self, values: dict[str, Any]):
+        super().__init__(values)
+        self.reads: list[str] = []
+
+    def _note(self, key: Any) -> None:
+        if key not in self.reads:
+            self.reads.append(key)
+
+    def __getitem__(self, key: Any) -> Any:
+        self._note(key)
+        return super().__getitem__(key)
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        self._note(key)
+        return super().get(key, default)
+
+    def __contains__(self, key: Any) -> bool:
+        self._note(key)
+        return super().__contains__(key)
+
+
+@dataclass(frozen=True)
+class RenderedWidget:
+    # An error box if the template failed.
+    html: str
+    error: str | None = None
+    # State keys the template read.
+    reads: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class RenderedScreen:
+    html: str
+    state: dict[str, Any]
+    # By placement id; placements hidden by their condition are absent.
+    widgets: dict[str, RenderedWidget]
+
+
+def render_widget(widget: Widget, state: dict[str, Any], width: int, height: int) -> RenderedWidget:
+    recording = _RecordingState(state)
     try:
-        return _env.from_string(widget.template).render(
-            state=state, width=width, height=height, now=datetime.now()
+        html = _env.from_string(widget.template).render(
+            state=recording, width=width, height=height, now=datetime.now()
         )
+        return RenderedWidget(html, reads=recording.reads)
     except Exception as exc:
-        message = escape(f"{widget.name}: {type(exc).__name__}: {exc}")
-        return f'<div style="{_ERROR_STYLE}">{message}</div>'
+        error = f"{type(exc).__name__}: {exc}"
+        box = f'<div style="{_ERROR_STYLE}">{escape(f"{widget.name}: {error}")}</div>'
+        return RenderedWidget(box, error=error, reads=recording.reads)
 
 
-def _placement_html(placement: Placement, widget: Widget, state: dict[str, Any]) -> str:
-    content = render_widget(widget, state, placement.w, placement.h)
+def _placement_html(placement: Placement, content: str) -> str:
     style = (
         f"left:{placement.x}px;top:{placement.y}px;"
         f"width:{placement.w}px;height:{placement.h}px;z-index:{placement.z}"
@@ -79,18 +122,24 @@ def _placement_html(placement: Placement, widget: Widget, state: dict[str, Any])
     )
 
 
-def render_page(screen: Screen, widgets: dict[str, Widget], state: dict[str, Any]) -> str:
+def render_page(
+    screen: Screen, widgets: dict[str, Widget], state: dict[str, Any]
+) -> RenderedScreen:
+    rendered = {
+        p.id: render_widget(widgets[p.widget_id], state, p.w, p.h)
+        for p in screen.placements
+        if p.widget_id in widgets and holds(p.when, state)
+    }
     body = "\n".join(
-        _placement_html(placement, widgets[placement.widget_id], state)
-        for placement in screen.placements
-        if placement.widget_id in widgets and holds(placement.when, state)
+        _placement_html(p, rendered[p.id].html) for p in screen.placements if p.id in rendered
     )
-    return _PAGE.format(
+    html = _PAGE.format(
         title=escape(screen.name), csp=_CSP, width=PANEL_WIDTH, height=PANEL_HEIGHT, body=body
     )
+    return RenderedScreen(html=html, state=state, widgets=rendered)
 
 
-async def render_screen(db: Database, screen: Screen) -> str:
+async def render_screen(db: Database, screen: Screen) -> RenderedScreen:
     widgets = await widget_repo.get_many(db, [p.widget_id for p in screen.placements])
     state = {entry.key: entry.value for entry in await state_repo.list_all(db)}
     return render_page(screen, widgets, state)

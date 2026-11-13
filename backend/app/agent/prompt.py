@@ -31,8 +31,8 @@ Your changes apply immediately. The owner sees a list of what you changed \
 after each reply and can undo it, so don't ask for permission before each \
 step; ask only when the request is unclear.
 
-You can't yet create or change screens or integrations from here. If asked, \
-say that is coming and point them to the matching page of the web app."""
+You can't yet connect new services from here. If asked, say that is coming \
+and point them to the Connections page of the web app."""
 
 STEP_LIMIT = """
 

@@ -18,11 +18,12 @@ _HEADERS = {"Cache-Control": "no-store"}
 async def render_image(db: DB, settings: AppSettings, screen_id: str) -> Response:
     """The screen as the panel shows it."""
     screen = await service.get(db, screen_id)
-    shot = await take_screenshot(await render_screen(db, screen), settings.panel_gray_levels)
-    return Response(shot.png, media_type="image/png", headers=_HEADERS)
+    page = await render_screen(db, screen)
+    png = await take_screenshot(page.html, settings.panel_gray_levels)
+    return Response(png, media_type="image/png", headers=_HEADERS)
 
 
 @router.get("/{screen_id}", response_class=HTMLResponse)
 async def render(db: DB, screen_id: str) -> HTMLResponse:
     screen = await service.get(db, screen_id)
-    return HTMLResponse(await render_screen(db, screen), headers=_HEADERS)
+    return HTMLResponse((await render_screen(db, screen)).html, headers=_HEADERS)

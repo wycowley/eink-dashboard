@@ -854,3 +854,13 @@ async def test_automation_needs_an_existing_tool(db):
 def test_api_rejects_an_automation_with_an_unknown_tool(client):
     resp = client.post("/api/automations", json={**WEATHER_AUTOMATION, "tool": "wether"})
     assert resp.status_code == 422
+
+
+async def test_layout_skill_adds_its_tools(db):
+    llm = FakeLLM(call("load_skill", {"name": "layout"}, "c1"), text("Ready."))
+    _, _, results = await _skill_turn(db, llm)
+
+    assert results[0]["ok"] and "800×480" in results[0]["output"]
+    names = _names(llm.calls[1])
+    assert {"view_screen", "create_widget", "place_widget", "undo_changes"} <= set(names)
+    assert "create_automation" not in names and len(names) == len(set(names))

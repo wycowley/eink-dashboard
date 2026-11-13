@@ -40,9 +40,10 @@ backend/
     - `usage.py`: every provider call reports its tokens and duration here, tagged with its caller (agent turn or automation), and it writes them to `llm_calls` with a cost. `main.py` gives it the database and price table at startup.
     - later, the judge.
 - **`services/`** holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations), the per-turn change journal and undo. It raises its own errors (`services/errors.py`), never `HTTPException`. Routers are thin wrappers over it; reads with no logic (lists) may still go straight to `db/`. Tools, namespaces and connections move in with the `integrations` skill.
-- **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, hand-declared agent tools that call `services/`, and loadable skills (`automations` so far). Design: [AGENTS.md](AGENTS.md).
+- **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, hand-declared agent tools that call `services/`, and loadable skills (`automations` and `layout` so far). Design: [AGENTS.md](AGENTS.md).
 - **`display/`** turns a screen plus current state into pixels on the panel. The first two items are built:
     - `render.py` turns a screen and current state into the HTML page; `conditions.py` evaluates state conditions.
+    - `summary.py` describes a screen in text for the agent: boxes, visible text, problems.
     - `screenshot.py` loads that page in Chromium (Playwright) at 800×480 and reduces the screenshot to the panel's gray levels (see [Rendering](#rendering)).
     - Change detection compares the result with the last push and skips the push if it's unchanged.
     - A driver interface has two implementations: the real e-ink driver, and a mock that writes a PNG to disk so you can develop off the Pi.
@@ -129,7 +130,7 @@ Built: `display/render.py` and the route in `api/render.py` (mounted at `/render
 
 - **Preview:** the web app (the built Angular app, served by the same FastAPI server) shows `/render/{screen_id}` in an iframe.
 - **Panel image:** `GET /render/{screen_id}.png` (`display/screenshot.py`) loads the same page in Chromium and returns a PNG reduced to the panel's gray levels (`EINK_PANEL_GRAY_LEVELS`, 2 or 4, default 4). Each pixel goes to its nearest level so text edges stay sharp, except inside `<img>` elements, which are dithered so photos keep their shading. The display loop (not built) will hand this image to the driver. 503 if Chromium isn't installed (`playwright install chromium`).
-- **Overflow:** the screenshot also reports which placements' content doesn't fit their box, for the agent's `preview_screen`.
+- **Measuring:** `measure` loads the same page and reports each placement's visible text and content size, for the agent's screen summary ([AGENTS.md](AGENTS.md#seeing-a-screen)).
 - **Templates** are sandboxed: inline CSS, no JS, no external assets other than `https:` images.
 - **Route order:** register `/render/...` and `/api/...` before the SPA's catch-all.
 - **Browser per render:** Chromium is started for a screenshot and closed after, one at a time, so it holds no memory between refreshes. A slow image is given 10 seconds, then the page is captured without it.

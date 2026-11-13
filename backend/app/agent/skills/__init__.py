@@ -15,6 +15,7 @@ from app.models.common import Model
 
 from ..tools.automations import AUTOMATION_TOOLS
 from ..tools.base import AgentTool, ToolContext
+from ..tools.layout import LAYOUT_TOOLS
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,11 @@ SKILLS = {
             name="automations",
             summary="see, create, change, pause, delete or run automations; also for questions about them",
             tools=AUTOMATION_TOOLS,
+        ),
+        Skill(
+            name="layout",
+            summary="see or change what the display shows: screens, the widgets on them, and where they sit",
+            tools=LAYOUT_TOOLS,
         ),
     ]
 }
