@@ -1,0 +1,118 @@
+<h2>Screens</h2>
+
+@if (store.screens()) {
+  <ul
+    class="list"
+    cdkDropList
+    id="enabled-screens"
+    cdkDropListData="enabled"
+    cdkDropListConnectedTo="disabled-screens"
+    (cdkDropListDropped)="drop($event)"
+  >
+    @for (screen of enabled(); track screen.id) {
+      <li class="row" cdkDrag>
+        <button
+          type="button"
+          class="screen"
+          [class.active]="screen.active"
+          [attr.aria-current]="screen.active ? 'true' : null"
+          (click)="display.show(screen.id)"
+        >
+          <app-screen-preview
+            class="thumb"
+            [screenId]="screen.id"
+            [label]="screen.name"
+            [version]="display.version()"
+          />
+          <span class="text">
+            <span class="name">{{ screen.name }}</span>
+            <span class="detail">{{ screen.detail }}</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          class="action"
+          title="Hide"
+          [attr.aria-label]="'Hide ' + screen.name"
+          (click)="store.hide(screen.id)"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M3 3l18 18 M10.6 5.1A9.8 9.8 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-2.8 3.9 M6.6 6.6C4.4 8 2.9 10.1 2 12c1 2.5 5 7 10 7a9.6 9.6 0 0 0 5.4-1.6 M9.9 9.9a3 3 0 0 0 4.2 4.2"
+            />
+          </svg>
+        </button>
+      </li>
+    } @empty {
+      <li class="empty">Drag a screen here to show it.</li>
+    }
+  </ul>
+
+  <!-- The header is part of the drop list, so screens can be dropped on it while collapsed. -->
+  <div
+    class="off-zone"
+    cdkDropList
+    id="disabled-screens"
+    cdkDropListData="disabled"
+    cdkDropListConnectedTo="enabled-screens"
+    (cdkDropListDropped)="drop($event)"
+  >
+    <button
+      type="button"
+      class="disclosure"
+      [attr.aria-expanded]="showDisabled()"
+      aria-controls="disabled-list"
+      [disabled]="!disabled().length"
+      (click)="showDisabled.set(!showDisabled())"
+    >
+      @if (disabled().length) {
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        Hidden screens ({{ disabled().length }})
+      } @else {
+        Drag a screen here to hide it
+      }
+    </button>
+    @if (showDisabled() && disabled().length) {
+      <ul id="disabled-list" class="list off" animate.enter="fade-in">
+        @for (screen of disabled(); track screen.id) {
+          <li class="row" cdkDrag (mouseleave)="confirming.set(null)">
+            <div class="screen">
+              <app-screen-preview
+                class="thumb"
+                [screenId]="screen.id"
+                [label]="screen.name"
+                [version]="display.version()"
+              />
+              <span class="text">
+                <span class="name">{{ screen.name }}</span>
+                <span class="detail">{{ screen.detail }}</span>
+              </span>
+            </div>
+            @if (confirming() === screen.id) {
+              <button
+                type="button"
+                class="action confirm"
+                [attr.aria-label]="'Delete ' + screen.name + ' for good'"
+                (click)="store.remove(screen.id)"
+              >
+                Delete
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="action"
+                title="Delete"
+                [attr.aria-label]="'Delete ' + screen.name"
+                (click)="confirming.set(screen.id)"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 7h16 M10 11v6 M14 11v6 M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12 M9 7V4h6v3" />
+                </svg>
+              </button>
+            }
+          </li>
+        }
+      </ul>
+    }
+  </div>
+}

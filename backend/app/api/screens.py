@@ -10,6 +10,7 @@ from app.models import (
     PlacementUpdate,
     Screen,
     ScreenCreate,
+    ScreenOrder,
     ScreenUpdate,
 )
 from app.services import screens as service
@@ -27,6 +28,12 @@ async def list_screens(db: DB, enabled_only: bool = False) -> list[Screen]:
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_screen(db: DB, data: ScreenCreate) -> Screen:
     return await service.create(db, data)
+
+
+@router.put("/order")
+async def arrange_screens(db: DB, order: ScreenOrder) -> list[Screen]:
+    """Reorders and enables or disables screens in one go. Returns all screens."""
+    return await service.arrange(db, order)
 
 
 @router.get("/{screen_id}")

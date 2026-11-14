@@ -7,3 +7,10 @@ export interface StateEntry {
   stale: boolean;
   updated_at: string;
 }
+
+/** True when the state value at `key` compares to `value` with `op`. */
+export interface StateCondition {
+  key: string;
+  op: 'exists' | 'eq' | 'ne' | 'gt' | 'lt' | 'truthy';
+  value?: unknown;
+}

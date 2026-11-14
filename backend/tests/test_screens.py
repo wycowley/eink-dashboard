@@ -4,7 +4,16 @@ from pydantic import ValidationError
 from app.db import placements, screens, widgets
 from app.db.placements import UnknownWidget
 from app.db.widgets import WidgetInUse
-from app.models import PlacementCreate, PlacementUpdate, ScreenCreate, ScreenUpdate, WidgetCreate
+from app.models import (
+    PlacementCreate,
+    PlacementUpdate,
+    ScreenCreate,
+    ScreenOrder,
+    ScreenUpdate,
+    WidgetCreate,
+)
+from app.services import screens as service
+from app.services.errors import NotFound
 
 
 @pytest.fixture
@@ -148,3 +157,18 @@ def test_placement_must_fit_panel():
 def test_screen_update_rejects_placements():
     with pytest.raises(ValidationError):
         ScreenUpdate.model_validate({"placements": []})
+
+
+async def test_arrange_sets_priority_and_enabled(db, clock):
+    a = await service.create(db, ScreenCreate(name="a", priority=5))
+    b = await service.create(db, ScreenCreate(name="b", priority=1))
+    c = await service.create(db, ScreenCreate(name="c", enabled=False))
+
+    result = await service.arrange(db, ScreenOrder(enabled=[c.id, a.id], disabled=[b.id]))
+    assert [(s.name, s.enabled) for s in result] == [("c", True), ("a", True), ("b", False)]
+
+    with pytest.raises(NotFound):
+        await service.arrange(db, ScreenOrder(enabled=[b.id, "missing"]))
+    assert not (await service.get(db, b.id)).enabled
+    with pytest.raises(ValidationError):
+        ScreenOrder(enabled=[a.id], disabled=[a.id])

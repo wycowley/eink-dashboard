@@ -1,0 +1,48 @@
+@if (display.status()) {
+  <app-navbar
+    class="navbar"
+    animate.enter="rise-in"
+    [active]="section()"
+    (select)="openSection($event)"
+    (closed)="section.set(null)"
+  />
+}
+@if (section() === 'screens') {
+  <app-screens-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
+}
+<main class="stage">
+  @if (display.activeId(); as id) {
+    <app-screen-preview
+      class="display"
+      animate.enter="rise-in"
+      [screenId]="id"
+      [label]="display.activeName()"
+      [version]="display.version()"
+    >
+      @if (dots().length > 1) {
+        <nav class="dots" aria-label="Screens">
+          @for (dot of dots(); track dot.id) {
+            <button
+              type="button"
+              class="dot"
+              [class.active]="dot.active"
+              [attr.aria-label]="dot.name"
+              [attr.aria-current]="dot.active ? 'true' : null"
+              [title]="dot.name"
+              (click)="display.show(dot.id)"
+            ></button>
+          }
+        </nav>
+      }
+    </app-screen-preview>
+    <input
+      class="prompt"
+      animate.enter="rise-in delayed"
+      type="text"
+      placeholder="What should your display show?"
+      aria-label="Ask for a change to your display"
+    />
+  } @else if (display.empty()) {
+    <p class="placeholder" animate.enter="rise-in">No screens yet.</p>
+  }
+</main>

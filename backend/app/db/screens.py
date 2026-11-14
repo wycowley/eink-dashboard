@@ -81,7 +81,7 @@ async def list_all(db: Database, *, enabled_only: bool = False) -> list[Screen]:
     sql = "SELECT * FROM screens"
     if enabled_only:
         sql += " WHERE enabled = 1"
-    rows = await db.fetchall(sql + " ORDER BY priority DESC, name")
+    rows = await db.fetchall(sql + " ORDER BY enabled DESC, priority DESC, name")
     by_screen = await placements.list_for_screens(db, [r["id"] for r in rows])
     return [_row_to_screen(r, by_screen[r["id"]]) for r in rows]
 

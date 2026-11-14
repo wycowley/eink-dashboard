@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .common import Model, Stored
 from .placement import Placement, PlacementCreate
@@ -36,3 +36,18 @@ class ScreenUpdate(Model):
 class Screen(ScreenFields, Stored):
     # Ordered by z, then creation.
     placements: list[Placement] = Field(default_factory=list)
+
+
+class ScreenOrder(Model):
+    """Every listed screen is moved: `enabled` top to bottom in knob order, then
+    `disabled`. Screens left out are untouched."""
+
+    enabled: list[str] = Field(default_factory=list)
+    disabled: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _no_repeats(self) -> "ScreenOrder":
+        ids = self.enabled + self.disabled
+        if len(set(ids)) != len(ids):
+            raise ValueError("a screen is listed more than once")
+        return self

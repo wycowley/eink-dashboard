@@ -1,0 +1,41 @@
+<nav aria-label="Main">
+  <button
+    type="button"
+    class="item toggle"
+    [attr.aria-label]="open() ? 'Close menu' : 'Open menu'"
+    [attr.aria-expanded]="open()"
+    aria-controls="nav-items"
+    (click)="open() ? close() : open.set(true)"
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      @if (open()) {
+        <path d="M6 6l12 12M18 6L6 18" />
+      } @else {
+        <path d="M4 7h16M4 12h16M4 17h16" />
+      }
+    </svg>
+  </button>
+  <ul id="nav-items">
+    @if (open()) {
+      @for (item of items; track item.key; let i = $index) {
+        <li
+          animate.enter="pop-in"
+          animate.leave="pop-out"
+          [style.--in-delay.ms]="i * 60"
+          [style.--out-delay.ms]="(items.length - 1 - i) * 30"
+        >
+          <button
+            type="button"
+            class="item"
+            [class.active]="item.key === active()"
+            [attr.aria-current]="item.key === active() ? 'page' : null"
+            (click)="select.emit(item.key)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
+            {{ item.label }}
+          </button>
+        </li>
+      }
+    }
+  </ul>
+</nav>

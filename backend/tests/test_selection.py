@@ -92,8 +92,8 @@ async def test_step_wraps_and_skips_disabled(db, screens, clock):
 async def test_pin_unknown_or_disabled(db, screens, clock):
     selector = Selector(db, clock)
     assert await selector.pin("missing") is None
-    off = (await screen_repo.list_all(db))[0]
-    assert off.name == "off" and await selector.pin(off.id) is None
+    off = next(s for s in await screen_repo.list_all(db) if s.name == "off")
+    assert await selector.pin(off.id) is None
 
 
 async def test_no_screens(db, clock):
@@ -133,3 +133,10 @@ def test_display_api(tmp_path):
         assert client.post("/api/display/next").json()["screen_id"] == a["id"]
         assert client.post("/api/display/previous").json()["screen_id"] == b["id"]
         assert client.delete("/api/display/pin").json()["reason"] == "home"
+
+        order = {"enabled": [b["id"]], "disabled": [a["id"]]}
+        arranged = client.put("/api/screens/order", json=order).json()
+        assert [(s["name"], s["enabled"]) for s in arranged] == [("b", True), ("a", False)]
+        assert client.get("/api/display").json()["screen_id"] == b["id"]
+        bad = {"enabled": [b["id"]], "disabled": [b["id"]]}
+        assert client.put("/api/screens/order", json=bad).status_code == 422

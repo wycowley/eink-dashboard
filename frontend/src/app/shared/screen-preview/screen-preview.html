@@ -1,0 +1,9 @@
+<!-- Scripts stay off; same-origin lets us read placement boxes later. -->
+<iframe
+  [src]="src()"
+  [title]="label()"
+  [style.transform]="'scale(' + scale() + ')'"
+  sandbox="allow-same-origin"
+  tabindex="-1"
+></iframe>
+<ng-content />

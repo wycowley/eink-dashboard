@@ -13,7 +13,7 @@ from .display import DisplayScreen, DisplayStatus, PinRequest
 from .connection import Connection, ConnectionCreate, ConnectionStatus
 from .namespace import Namespace, NamespaceCreate
 from .placement import Placement, PlacementCreate, PlacementUpdate
-from .screen import Screen, ScreenCreate, ScreenRules, ScreenUpdate
+from .screen import Screen, ScreenCreate, ScreenOrder, ScreenRules, ScreenUpdate
 from .state import StateCondition, StateEntry
 from .thread import Thread, ThreadCreate, ThreadDetail, ThreadItem, Turn, TurnCreate, TurnStatus
 from .tool import BuiltinToolConfig, HttpToolConfig, Tool, ToolCreate, ToolKind
@@ -47,6 +47,7 @@ __all__ = [
     "Schedule",
     "Screen",
     "ScreenCreate",
+    "ScreenOrder",
     "ScreenRules",
     "ScreenUpdate",
     "SkippedChange",

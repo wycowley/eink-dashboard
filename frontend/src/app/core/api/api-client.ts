@@ -28,17 +28,16 @@ export class ApiClient {
     return this.http.post<T>(BASE + path, body);
   }
 
+  patch<T>(path: string, body: unknown): Observable<T> {
+    return this.http.patch<T>(BASE + path, body);
+  }
+
   put<T>(path: string, body: unknown): Observable<T> {
     return this.http.put<T>(BASE + path, body);
   }
 
   delete(path: string): Observable<void> {
     return this.http.delete<void>(BASE + path);
-  }
-
-  /** `url` is a full path outside `/api`, e.g. `/render/...`. */
-  blob(url: string): Observable<Blob> {
-    return this.http.get(url, { responseType: 'blob' });
   }
 
   /** Never fails on HTTP errors. */

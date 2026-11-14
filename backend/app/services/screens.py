@@ -10,6 +10,7 @@ from app.models import (
     PlacementUpdate,
     Screen,
     ScreenCreate,
+    ScreenOrder,
     ScreenUpdate,
 )
 
@@ -40,6 +41,24 @@ async def update(
         raise NotFound("screen", screen_id)
     await record(journal, "screen", screen_id, before, screen)
     return screen
+
+
+async def arrange(
+    db: Database, order: ScreenOrder, *, journal: Journal | None = None
+) -> list[Screen]:
+    """Sets priority and enabled from list position. Returns all screens."""
+    # Checked up front so an unknown id changes nothing.
+    for screen_id in order.enabled + order.disabled:
+        await get(db, screen_id)
+    for group, enabled in ((order.enabled, True), (order.disabled, False)):
+        for i, screen_id in enumerate(group):
+            current = await get(db, screen_id)
+            priority = len(group) - i
+            if (current.priority, current.enabled) != (priority, enabled):
+                await update(
+                    db, screen_id, ScreenUpdate(priority=priority, enabled=enabled), journal=journal
+                )
+    return await screens.list_all(db)
 
 
 async def delete(db: Database, screen_id: str, *, journal: Journal | None = None) -> None:
