@@ -117,6 +117,7 @@ async def _open(html: str) -> AsyncGenerator[Page, None]:
             except PlaywrightTimeout:
                 # A slow image: show the page without it.
                 pass
+            await page.evaluate("document.fonts.ready")
             yield page
         finally:
             await browser.close()

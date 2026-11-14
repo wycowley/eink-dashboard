@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ViewEncapsulation, computed, inject, signal } from '@angular/core';
 import { Clock } from '../../shared/clock';
 import { ago } from '../../shared/relative-time';
 import { AdminStore } from './admin-store';
@@ -27,7 +27,9 @@ type TabId = 'state' | 'automations' | 'tools' | 'connections' | 'namespaces';
   ],
   providers: [AdminStore],
   templateUrl: './admin.html',
-  styleUrl: './admin.css',
+  styleUrls: ['./admin-theme.css', './admin.css'],
+  // Unencapsulated so the theme reaches child tabs; every rule is scoped under app-admin.
+  encapsulation: ViewEncapsulation.None,
 })
 export class Admin {
   protected readonly store = inject(AdminStore);

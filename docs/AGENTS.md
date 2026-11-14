@@ -117,7 +117,7 @@ Planned: the web app can preload a skill and a focus object. "Edit with AI" on a
 The model checks its layout from a text summary, not an image: reading a picture is slower and a small model judges it poorly. `view_screen` returns the summary, and so does every tool that changes a screen, a placement or a placed widget, so the model sees the effect of each edit without another call.
 
 ```
-Screen "Home" (83f3…), 800x480, enabled, priority 0, eligible always
+Screen "Home" (83f3…), 800x480, enabled, priority 0, no trigger
 Placements, back to front:
 - placement 0f14…: widget "Weather" (790b…) at x=20 y=20, 440x220, z=0
   shows: "52°F Clear Sky Provo · feels like 49° · 54% humidity"

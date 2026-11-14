@@ -49,7 +49,7 @@ async def _weather_on_a_screen(ctx):
 async def test_summary_shows_boxes_text_and_missing_state(ctx):
     widget_id, screen_id, placement_id, summary = await _weather_on_a_screen(ctx)
 
-    assert 'Screen "Home"' in summary and "eligible always" in summary
+    assert 'Screen "Home"' in summary and "no trigger" in summary
     # Sized from the widget's defaults.
     assert f'placement {placement_id}: widget "Weather" ({widget_id}) at x=20 y=20, 300x100' in summary
     assert "reads state: weather.now" in summary

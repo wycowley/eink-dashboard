@@ -178,7 +178,7 @@ _SUMMARY = "Returns the screen's summary: each widget's box, what it shows, and 
 LAYOUT_TOOLS = [
     AgentTool(
         name="list_screens",
-        description="List the screens: id, name, when each is eligible, and how many widgets it places.",
+        description="List the screens: id, name, priority, trigger, and how many widgets it places.",
         input_model=NoInput,
         handler=_list_screens,
     ),

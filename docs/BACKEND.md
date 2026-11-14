@@ -27,7 +27,7 @@ backend/
 
 - **`models/`** is the source of truth for every artifact's shape. They define what `db/` stores, what `api/` validates, and what agents must output.
 - **`db/`** is the only code that talks to SQLite. Each repo module reads and writes one entity using `models/` types. Secrets are stored apart from tool definitions. Nested transactions raise; pass the open `conn` to helpers.
-- **`api/`** holds thin routers, all under `/api`: namespaces, tools, automations, widgets, screens (placements nested under each screen), state, connections (secrets nested and write-only: the API returns secret names, never values), threads (agent turns stream as server-sent events), usage, and later display. Data-layer exceptions are mapped to HTTP status codes once in `api/errors.py`. They call `db/`, `tools/`, `runtime/`, `llm/` and `display/` directly.
+- **`api/`** holds thin routers, all under `/api`: namespaces, tools, automations, widgets, screens (placements nested under each screen), state, connections (secrets nested and write-only: the API returns secret names, never values), threads (agent turns stream as server-sent events), usage, and display (the active screen; pin one, or step to the next/previous). Data-layer exceptions are mapped to HTTP status codes once in `api/errors.py`. They call `db/`, `tools/`, `runtime/`, `llm/` and `display/` directly.
 - **`auth/`** gets and maintains credentials: OAuth sign-in (PKCE, `state` nonce, `/oauth/callback`, code exchange), token refresh, and connecting remote MCP servers. It writes to the secrets table, tracks each connection's health status, runs periodic health checks, and publishes `system.connections` to dashboard state. Design: [AUTHENTICATION.md](AUTHENTICATION.md).
 - **`tools/`** holds every kind of tool behind a single interface. See [Tools](#tools).
 - **`runtime/`** contains:
@@ -35,6 +35,7 @@ backend/
     - the `Runner` (`scheduler.py`): one run at a time per automation; when a state key changes (from a run or `PUT /api/state`), starts the `on_change` automations watching it.
     - the executor: resolves `{"$state": key}` inputs, calls the tool with its secrets, writes the output to state, with a timeout.
     - `triggers.py`: the trigger graph and cycle check.
+    - `clock.py`: built-in `time.minute`, `time.hour`, `time.date` and `time.weekday` (0 = Monday) state in local time, written by the scheduler loop when the minute changes.
 - **`llm/`** holds everything LLM-related:
     - `client.py`: the only code that calls LLM providers. A small `LLMProvider` interface; only OpenAI (Responses API) for now. Set with `EINK_LLM_PROVIDER` / `EINK_LLM_MODEL` (default `gpt-6-luna`). The API key is the `openai_api_key` secret on a connection.
     - `usage.py`: every provider call reports its tokens and duration here, tagged with its caller (agent turn or automation), and it writes them to `llm_calls` with a cost. `main.py` gives it the database and price table at startup.
@@ -44,6 +45,7 @@ backend/
 - **`display/`** turns a screen plus current state into pixels on the panel. The first two items are built:
     - `render.py` turns a screen and current state into the HTML page; `conditions.py` evaluates state conditions.
     - `summary.py` describes a screen in text for the agent: boxes, visible text, problems.
+    - `selection.py` picks the active screen. Enabled screens are ordered by `priority`, highest first (the knob order; the top one is home). A screen whose `rules.when` holds takes over. A manual pick (web app or knob) is pinned for 15 minutes, unless a screen becomes triggered that wasn't when it was picked. The pin lives in memory on `app.state.selector`.
     - `screenshot.py` loads that page in Chromium (Playwright) at 800×480 and reduces the screenshot to the panel's gray levels (see [Rendering](#rendering)).
     - Change detection compares the result with the last push and skips the push if it's unchanged.
     - A driver interface has two implementations: the real e-ink driver, and a mock that writes a PNG to disk so you can develop off the Pi.

@@ -1,50 +1,35 @@
-/* Design tokens and shared primitives. */
+/* App-wide design tokens. Add one only when a design decision calls for it. Admin has its own in features/admin/admin-theme.css. */
+
+@import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource-variable/eb-garamond';
 
 :root {
-  --bg: #f7f7f5;
-  --surface: #ffffff;
-  --surface-2: #f0f0ed;
-  --border: #e2e2dd;
-  --text: #1c1c1a;
-  --muted: #6b6b66;
-  --accent: #2f5bd3;
-  --accent-text: #ffffff;
-  --ok: #1d7a46;
-  --ok-bg: #e3f4ea;
-  --warn: #8a5a00;
-  --warn-bg: #fdf1d8;
-  --err: #b42323;
-  --err-bg: #fbe5e5;
-  --code-bg: #f4f4f1;
+  --font-body: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+  --font-title: 'EB Garamond Variable', Georgia, serif;
 
-  --font: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --bg: #f7f6f5;
+  --surface: #ffffff;
+  --ink: #1c1a18;
+  --muted: #6b6b66;
+  --accent: #7b241c;
+
+  --radius: 14px;
+  --shadow-float: 0 32px 80px -24px rgb(40 24 16 / 0.14), 0 4px 16px -8px rgb(40 24 16 / 0.06);
 
   color-scheme: light dark;
-  font-family: var(--font);
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--text);
+  font-family: var(--font-body);
+  color: var(--ink);
   background: var(--bg);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #141413;
-    --surface: #1c1c1b;
-    --surface-2: #252524;
-    --border: #33332f;
-    --text: #ececea;
+    --surface: #1f1e1c;
+    --ink: #ecebe8;
     --muted: #9a9a94;
-    --accent: #6d8ff0;
-    --accent-text: #0e0e0d;
-    --ok: #5fcf8c;
-    --ok-bg: #173323;
-    --warn: #f0c060;
-    --warn-bg: #3a2f14;
-    --err: #f07f7f;
-    --err-bg: #3d1a1a;
-    --code-bg: #181817;
+    --accent: #d0655a;
+    --shadow-float: 0 32px 80px -24px rgb(0 0 0 / 0.55), 0 4px 16px -8px rgb(0 0 0 / 0.3);
   }
 }
 
@@ -63,209 +48,4 @@ select,
 textarea {
   font: inherit;
   color: inherit;
-}
-
-code,
-pre {
-  font-family: var(--mono);
-  font-size: 12.5px;
-}
-
-/* --- utilities ------------------------------------------------------------- */
-
-.spacer {
-  flex: 1;
-}
-.muted {
-  color: var(--muted);
-}
-.small {
-  font-size: 12px;
-}
-.mono {
-  font-family: var(--mono);
-  font-size: 12.5px;
-}
-.error-text {
-  color: var(--err);
-  font-family: var(--mono);
-  font-size: 12px;
-  max-width: 360px;
-  overflow-wrap: anywhere;
-}
-.empty {
-  padding: 24px 12px;
-  color: var(--muted);
-  text-align: center;
-}
-
-/* --- panels ---------------------------------------------------------------- */
-
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  min-width: 0;
-}
-
-.panel-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.panel-head h2 {
-  font-size: 13px;
-  font-weight: 600;
-  margin: 0;
-}
-
-.tab-toolbar {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-/* --- tables ---------------------------------------------------------------- */
-
-.table-wrap {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-th,
-td {
-  text-align: left;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: top;
-}
-
-th {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  background: var(--surface-2);
-  white-space: nowrap;
-}
-
-tr.row {
-  cursor: pointer;
-}
-tr.row:hover td {
-  background: var(--surface-2);
-}
-tr.expanded td {
-  background: var(--code-bg);
-}
-
-td.nowrap {
-  white-space: nowrap;
-}
-td.actions {
-  white-space: nowrap;
-  text-align: right;
-}
-
-.value-preview {
-  font-family: var(--mono);
-  font-size: 12px;
-  max-width: 420px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* --- badges ---------------------------------------------------------------- */
-
-.badge {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.badge.ok {
-  background: var(--ok-bg);
-  color: var(--ok);
-}
-.badge.warn {
-  background: var(--warn-bg);
-  color: var(--warn);
-}
-.badge.err {
-  background: var(--err-bg);
-  color: var(--err);
-}
-
-/* --- controls -------------------------------------------------------------- */
-
-.btn {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  border-radius: 6px;
-  padding: 4px 10px;
-  cursor: pointer;
-  font-size: 13px;
-}
-.btn:hover:not(:disabled) {
-  background: var(--surface-2);
-}
-.btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-}
-.btn.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-  background: var(--accent);
-}
-.btn.small {
-  padding: 2px 8px;
-  font-size: 12px;
-}
-.btn + .btn {
-  margin-left: 6px;
-}
-
-.input {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  border-radius: 6px;
-  padding: 5px 8px;
-  min-width: 0;
-}
-.input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-}
-
-/* --- json ------------------------------------------------------------------ */
-
-pre.json {
-  margin: 0;
-  padding: 10px 12px;
-  background: var(--code-bg);
-  border-radius: 6px;
-  overflow: auto;
-  max-height: 480px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }

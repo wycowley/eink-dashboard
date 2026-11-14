@@ -17,13 +17,10 @@ def _condition(condition: StateCondition) -> str:
     return f"{condition.key} {condition.op} {condition.value!r}"
 
 
-def _eligibility(screen: Screen) -> str:
-    parts = []
-    if screen.rules.days_of_week is not None:
-        parts.append(f"on days {screen.rules.days_of_week} (0 = Monday)")
-    if screen.rules.when is not None:
-        parts.append(f"when {_condition(screen.rules.when)}")
-    return "eligible " + (" and ".join(parts) if parts else "always")
+def _trigger(screen: Screen) -> str:
+    if screen.rules.when is None:
+        return "no trigger"
+    return f"takes over when {_condition(screen.rules.when)}"
 
 
 def _overlap(a: Placement, b: Placement) -> bool:
@@ -87,7 +84,7 @@ async def describe_screen(db: Database, screen: Screen) -> str:
     lines = [
         f'Screen "{screen.name}" ({screen.id}), {PANEL_WIDTH}x{PANEL_HEIGHT}, '
         f"{'enabled' if screen.enabled else 'disabled'}, priority {screen.priority}, "
-        f"{_eligibility(screen)}"
+        f"{_trigger(screen)}"
     ]
     if not screen.placements:
         lines.append("No widgets placed yet.")

@@ -16,6 +16,7 @@ Screens only show what is in dashboard state. If the data isn't there yet, it ne
 Template rules:
 
 - No JavaScript, no external CSS or fonts. Pictures only as `<img src="https://...">` or inline SVG.
+- Text is Plus Jakarta Sans by default. For titles and large display text, use `font-family: var(--font-title)` (EB Garamond).
 - Put CSS in a `<style>` block. It only affects this widget, so short class names are fine.
 - Make the outer element fill its box: `height: 100%`. Content that doesn't fit is cut off.
 - Missing state renders as nothing. Guard with `{% if w %} ... {% else %}No data yet{% endif %}` so the widget never looks broken.
@@ -69,9 +70,9 @@ Template rules:
 
 ## Screens
 
-- Most homes need one screen. Add another only for a different situation (weekend, a guest view).
-- `rules.days_of_week` (0 = Monday) and `rules.when` (a state condition) decide when a screen is eligible. Empty rules mean always.
-- When several screens are eligible, the highest `priority` shows.
+- The highest-`priority` screen is home: what the display shows normally (time, weather, the day at a glance).
+- Other screens are often for one purpose each (upcoming calendar, an email summary). People flip through them with a knob or the web app, in `priority` order, highest first.
+- `rules.when` (a state condition) makes a screen take over the display while it holds, e.g. a "leave now" screen. Most screens have no trigger. If several are triggered, the highest `priority` wins.
 
 ## How to work
 

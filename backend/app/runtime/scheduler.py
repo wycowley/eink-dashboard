@@ -11,6 +11,7 @@ from app.db.database import Database
 from app.models import Automation
 from app.models.automation import IntervalSchedule
 
+from .clock import write_time
 from .executor import DEFAULT_TIMEOUT_SECONDS, RunResult, run_automation
 from .triggers import watches
 
@@ -119,8 +120,14 @@ class Runner:
 
 async def scheduler_loop(runner: Runner, tick_seconds: float) -> None:
     log.info("scheduler started (tick every %gs)", tick_seconds)
+    last_minute = None
     while True:
         try:
+            local = datetime.now().replace(second=0, microsecond=0)
+            if local != last_minute:
+                changed = await write_time(runner.db, local)
+                last_minute = local
+                await runner.notify_changed(changed)
             await runner.tick()
         except asyncio.CancelledError:
             raise

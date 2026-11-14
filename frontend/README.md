@@ -20,7 +20,7 @@ In dev, `ng serve` proxies `/api` and `/render` to the backend using [proxy.conf
 
 ```
 src/
-  styles.css             design tokens (light/dark) + shared primitives: tables, buttons, badges, inputs
+  styles.css             app-wide design tokens (light/dark) and a small reset; nothing admin-specific
   app/
     app.config.ts        router + HttpClient with the error interceptor
     app.routes.ts        '' → features/home, 'admin' → features/admin (lazy)
@@ -33,6 +33,7 @@ src/
       home/
       admin/
         admin.ts         page shell (header, tabs, console)
+        admin-theme.css  admin's own palette + primitives (tables, buttons, badges, inputs), scoped to app-admin
         admin-store.ts   page state as signals; provided by the Admin component, so it's per-visit
         tabs/            one component per tab, plus format.ts helpers
         console/         RequestConsole + RawRequest

@@ -5,6 +5,7 @@ from fastapi import Depends, Request
 from app.agent.turns import TurnManager
 from app.config import Settings
 from app.db.database import Database
+from app.display.selection import Selector
 from app.runtime.scheduler import Runner
 
 
@@ -34,3 +35,10 @@ def get_app_settings(request: Request) -> Settings:
 
 
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
+
+
+def get_selector(request: Request) -> Selector:
+    return request.app.state.selector
+
+
+ScreenSelector = Annotated[Selector, Depends(get_selector)]

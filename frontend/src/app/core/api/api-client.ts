@@ -36,6 +36,11 @@ export class ApiClient {
     return this.http.delete<void>(BASE + path);
   }
 
+  /** `url` is a full path outside `/api`, e.g. `/render/...`. */
+  blob(url: string): Observable<Blob> {
+    return this.http.get(url, { responseType: 'blob' });
+  }
+
   /** Never fails on HTTP errors. */
   raw(method: string, path: string, body?: unknown): Observable<RawResponse> {
     const started = performance.now();

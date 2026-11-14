@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from app.api import (
     automations,
     connections,
+    display,
     errors,
     health,
     namespaces,
@@ -26,6 +27,7 @@ from app.agent.turns import TurnManager
 from app.config import Settings, get_settings
 from app.db import threads as thread_repo
 from app.db.database import Database
+from app.display.selection import Selector
 from app.llm import usage as llm_usage
 from app.runtime.scheduler import Runner, scheduler_loop
 
@@ -42,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         app.state.settings = settings
         app.state.db = await Database.open(settings.db_path)
+        app.state.selector = Selector(app.state.db)
         app.state.runner = Runner(app.state.db, timeout=settings.automation_timeout_seconds)
         await thread_repo.fail_running_turns(app.state.db, "interrupted by a restart")
         app.state.turns = TurnManager(app.state.db, settings, app.state.runner)
@@ -72,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         automations,
         widgets,
         screens,
+        display,
         state,
         connections,
         threads,
@@ -79,7 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         app.include_router(module.router, prefix="/api")
     app.include_router(render.router)
-    # TODO: display router under /api, then mount the built Angular app
+    # TODO: mount the built Angular app
     # (frontend/dist) last.
     return app
 

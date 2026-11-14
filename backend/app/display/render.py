@@ -4,9 +4,11 @@ Widget templates get `state` (values by state key), `width`, `height` and `now`.
 Each widget sits in its own shadow root, so its CSS can't touch other widgets.
 """
 
+import base64
 from dataclasses import dataclass, field
 from datetime import datetime
 from html import escape
+from pathlib import Path
 from typing import Any
 
 from jinja2 import ChainableUndefined
@@ -26,17 +28,44 @@ _env = SandboxedEnvironment(autoescape=True, undefined=ChainableUndefined)
 # No scripts; the only network access is https images.
 _CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; font-src data:"
 
-_PAGE = """<!doctype html>
+_FONTS_DIR = Path(__file__).parent / "fonts"
+
+
+def _font_face(family: str, file: str, weights: str) -> str:
+    data = base64.b64encode((_FONTS_DIR / file).read_bytes()).decode()
+    return (
+        f"@font-face {{ font-family: '{family}'; font-style: normal; font-weight: {weights}; "
+        f"src: url(data:font/woff2;base64,{data}) format('woff2'); }}"
+    )
+
+
+# Embedded so renders never need the network. Latin subset only.
+_FONT_FACES = "\n".join(
+    [
+        _font_face("Plus Jakarta Sans", "plus-jakarta-sans.woff2", "200 800"),
+        _font_face("EB Garamond", "eb-garamond.woff2", "400 800"),
+    ]
+).replace("{", "{{").replace("}", "}}")
+
+_PAGE = (
+    """<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
 <title>{title}</title>
 <style>
+"""
+    + _FONT_FACES
+    + """
+  :root {{
+    --font-body: 'Plus Jakarta Sans', sans-serif;
+    --font-title: 'EB Garamond', serif;
+  }}
   html, body {{ margin: 0; padding: 0; }}
   body {{
     position: relative; width: {width}px; height: {height}px; overflow: hidden;
-    background: #fff; color: #000; font-family: sans-serif; font-size: 16px;
+    background: #fff; color: #000; font-family: var(--font-body); font-size: 16px;
   }}
   .placement {{ position: absolute; overflow: hidden; }}
 </style>
@@ -46,6 +75,7 @@ _PAGE = """<!doctype html>
 </body>
 </html>
 """
+)
 
 _WIDGET_STYLE = (
     "<style>:host { display: block; box-sizing: border-box; } "

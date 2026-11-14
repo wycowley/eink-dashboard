@@ -9,6 +9,7 @@ from .automation import (
     Schedule,
 )
 from .change import Change, ChangeEntity, ChangeKind, SkippedChange, UndoResult
+from .display import DisplayScreen, DisplayStatus, PinRequest
 from .connection import Connection, ConnectionCreate, ConnectionStatus
 from .namespace import Namespace, NamespaceCreate
 from .placement import Placement, PlacementCreate, PlacementUpdate
@@ -31,12 +32,15 @@ __all__ = [
     "ConnectionCreate",
     "ConnectionStatus",
     "DayUsage",
+    "DisplayScreen",
+    "DisplayStatus",
     "HttpToolConfig",
     "IntervalSchedule",
     "ManualSchedule",
     "Namespace",
     "NamespaceCreate",
     "OnChangeSchedule",
+    "PinRequest",
     "Placement",
     "PlacementCreate",
     "PlacementUpdate",
