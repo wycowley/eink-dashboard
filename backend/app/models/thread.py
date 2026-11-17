@@ -32,6 +32,8 @@ class Turn(Model):
     started_at: datetime
     finished_at: datetime | None = None
     usage: UsageTotals = Field(default_factory=UsageTotals)
+    # Its changes not yet undone. Filled in by GET /threads/{id}.
+    changes: int = 0
 
 
 class ThreadItem(Model):

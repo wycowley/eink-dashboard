@@ -1,0 +1,116 @@
+@if (store.inThread()) {
+  <header class="thread-head" animate.enter="fade-up">
+    <button type="button" class="back" aria-label="Back to threads" title="Back" (click)="store.leave()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5 M11 6l-6 6 6 6" /></svg>
+    </button>
+    <h2 class="thread-title">{{ store.title() }}</h2>
+  </header>
+  <!-- column-reverse keeps the scroll pinned to the newest message. -->
+  <div class="scroller">
+    <div class="transcript" aria-live="polite">
+      @for (message of store.messages(); track message.id) {
+        @if (message.role === 'user') {
+          <p class="user" animate.enter="fade-up">{{ message.parts[0].kind === 'text' ? message.parts[0].text : '' }}</p>
+        } @else {
+          <div class="agent" animate.enter="fade-up">
+            @for (part of visible(message.parts); track $index) {
+              @if (part.kind === 'text') {
+                <div class="text">
+                  @for (block of part.text | markdown; track $index) {
+                    @switch (block.kind) {
+                      @case ('p') {
+                        <p><ng-container *ngTemplateOutlet="spans; context: { $implicit: block.spans }" /></p>
+                      }
+                      @case ('h') {
+                        <h3><ng-container *ngTemplateOutlet="spans; context: { $implicit: block.spans }" /></h3>
+                      }
+                      @case ('ul') {
+                        <ul>
+                          @for (item of block.items; track $index) {
+                            <li><ng-container *ngTemplateOutlet="spans; context: { $implicit: item }" /></li>
+                          }
+                        </ul>
+                      }
+                      @case ('ol') {
+                        <ol>
+                          @for (item of block.items; track $index) {
+                            <li><ng-container *ngTemplateOutlet="spans; context: { $implicit: item }" /></li>
+                          }
+                        </ol>
+                      }
+                    }
+                  }
+                </div>
+              } @else {
+                <p class="tool" [class]="part.state">
+                  <span class="mark" aria-hidden="true"></span>
+                  {{ toolLabel(part.name) }}
+                </p>
+              }
+            }
+            @if (message.state === 'streaming') {
+              <span class="thinking" aria-label="Working"><i></i><i></i><i></i></span>
+            }
+            @if (message.error) {
+              <p class="error">{{ message.error }}</p>
+            }
+            <div class="actions">
+              @if (message.state === 'streaming') {
+                <button type="button" class="link" (click)="store.stop()">Stop</button>
+              } @else if (message.state === 'stopped') {
+                <span class="note">Stopped</span>
+              }
+              @if (message.changes && message.state !== 'streaming') {
+                @if (message.undone) {
+                  <span class="note">Undone</span>
+                } @else {
+                  <button type="button" class="link" (click)="store.undo(message)">
+                    Undo {{ message.changes === 1 ? 'change' : message.changes + ' changes' }}
+                  </button>
+                }
+              }
+            </div>
+          </div>
+        }
+      }
+    </div>
+  </div>
+} @else {
+  <h2>Agent</h2>
+  <div class="threads" animate.enter="fade-up">
+    @if (store.threads(); as threads) {
+      @if (threads.length) {
+        <h3>Recent</h3>
+        <ul>
+          @for (thread of threads; track thread.id) {
+            <li>
+              <button type="button" class="thread" (click)="store.resume(thread)">
+                <span class="name">{{ thread.title }}</span>
+                <span class="when">{{ when(thread.updated_at) }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+        @if (store.moreThreads()) {
+          <button type="button" class="link more" (click)="store.loadMoreThreads()">Show more</button>
+        }
+      } @else {
+        <p class="hint">Ask for a new screen, a change to this one, or a question about anything it can see.</p>
+      }
+    }
+  </div>
+}
+
+<ng-template #spans let-spans>
+  @for (span of spans; track $index) {
+    @if (span.code) {
+      <code>{{ span.text }}</code>
+    } @else if (span.bold) {
+      <strong>{{ span.text }}</strong>
+    } @else if (span.italic) {
+      <em>{{ span.text }}</em>
+    } @else {
+      <ng-container>{{ span.text }}</ng-container>
+    }
+  }
+</ng-template>

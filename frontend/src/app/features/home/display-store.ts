@@ -40,7 +40,11 @@ export class DisplayStore {
     this.displayApi.pin(screenId).subscribe((status) => this.status.set(status));
   }
 
+  /** Also reloads the previews, since what changed may be a screen's content. */
   refresh(): void {
-    this.displayApi.status().subscribe((status) => this.status.set(status));
+    this.displayApi.status().subscribe((status) => {
+      this.status.set(status);
+      this.version.update((v) => v + 1);
+    });
   }
 }

@@ -67,3 +67,13 @@ async def list_for_turn(
 
 async def mark_undone(db: Database, change_id: int) -> None:
     await db.execute("UPDATE agent_changes SET undone_at = ? WHERE id = ?", (now(), change_id))
+
+
+async def live_counts(db: Database, thread_id: str) -> dict[str, int]:
+    """Changes not yet undone, by turn id."""
+    rows = await db.fetchall(
+        "SELECT c.turn_id, COUNT(*) AS n FROM agent_changes c JOIN turns t ON t.id = c.turn_id"
+        " WHERE t.thread_id = ? AND c.undone_at IS NULL GROUP BY c.turn_id",
+        (thread_id,),
+    )
+    return {r["turn_id"]: r["n"] for r in rows}

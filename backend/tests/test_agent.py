@@ -544,12 +544,32 @@ def test_turn_changes_are_listed_and_undone(client, fake_llm, monkeypatch):
     assert (change["entity"], change["kind"], change["after"]["name"]) == ("widget", "created", "clock")
     turn_url = f"/api/threads/{thread['id']}/turns/{finished['turn_id']}"
     assert client.get(turn_url + "/changes").json() == [change]
+    detail_url = f"/api/threads/{thread['id']}"
+    assert client.get(detail_url).json()["turns"][0]["changes"] == 1
 
     result = client.post(turn_url + "/undo").json()
     assert [c["entity_id"] for c in result["undone"]] == [change["entity_id"]]
     assert result["skipped"] == []
     assert client.get(f"/api/widgets/{change['entity_id']}").status_code == 404
     assert client.get(turn_url + "/changes").json()[0]["undone_at"] is not None
+    assert client.get(detail_url).json()["turns"][0]["changes"] == 0
+
+
+def test_recent_threads(client, fake_llm):
+    fake_llm(text("a"), text("b"), text("c"))
+    _add_openai_key(client)
+    ids = []
+    for message in ["first", "second", "third"]:
+        thread = client.post("/api/threads", json={}).json()
+        client.post(f"/api/threads/{thread['id']}/turns", json={"message": message})
+        ids.append(thread["id"])
+    client.post("/api/threads", json={})  # never sent a message
+
+    recent = client.get("/api/threads", params={"days": 30, "limit": 2}).json()
+    assert [t["id"] for t in recent] == [ids[2], ids[1]]
+    more = client.get("/api/threads", params={"days": 30, "limit": 2, "offset": 2}).json()
+    assert [t["id"] for t in more] == [ids[0]]
+    assert len(client.get("/api/threads").json()) == 4
 
 
 def test_undo_needs_a_turn_of_that_thread(client):

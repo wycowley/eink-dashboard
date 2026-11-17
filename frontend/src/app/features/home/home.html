@@ -4,15 +4,18 @@
     animate.enter="rise-in"
     [active]="section()"
     (select)="openSection($event)"
-    (closed)="section.set(null)"
+    (closed)="setSection(null)"
   />
 }
 @if (section() === 'screens') {
   <app-screens-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
+} @else if (section() === 'agent') {
+  <app-agent-panel class="panel agent" animate.enter="slide-in" animate.leave="slide-out" />
 }
 <main class="stage">
   @if (display.activeId(); as id) {
     <app-screen-preview
+      #preview
       class="display"
       animate.enter="rise-in"
       [screenId]="id"
@@ -35,14 +38,22 @@
         </nav>
       }
     </app-screen-preview>
+  } @else if (display.empty()) {
+    <p class="placeholder" animate.enter="rise-in">No screens yet.</p>
+  }
+  @if (section() === 'agent') {
+    <!-- Holds the prompt's place so the preview doesn't move. -->
+    <div #slot class="prompt-slot"></div>
+  }
+  @if (display.status()) {
     <input
+      #prompt
       class="prompt"
       animate.enter="rise-in delayed"
       type="text"
-      placeholder="What should your display show?"
-      aria-label="Ask for a change to your display"
+      [placeholder]="agent.busy() ? 'Working on it…' : agent.inThread() ? 'Reply…' : 'What should your display show?'"
+      aria-label="Message the agent"
+      (keydown.enter)="submit()"
     />
-  } @else if (display.empty()) {
-    <p class="placeholder" animate.enter="rise-in">No screens yet.</p>
   }
 </main>

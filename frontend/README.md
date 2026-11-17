@@ -34,6 +34,7 @@ src/
         display-store.ts what the display shows (status, poll, pin); provided by Home, shared by every section
         navbar/
         screens-panel/   the panel + screens-store.ts, provided by the panel so it lives while it's open
+        agent-panel/     the streamed conversation + agent-store.ts, provided by Home since the prompt is always there
       admin/
         admin.ts         page shell (header, tabs, console)
         admin-theme.css  admin's own palette + primitives (tables, buttons, badges, inputs), scoped to app-admin
@@ -44,8 +45,8 @@ src/
 
 ## Layering rules
 
-- Stores are per domain, not per page. A section's store lives in its folder and is provided by its component; it calls `DisplayStore.refresh()` when it changes what's showing. Don't grow one store for the whole page.
-- Dependencies point one way: **components → feature store → `core/services` → `ApiClient` → `HttpClient`**. `core/models` can be imported anywhere.
+- Stores are per domain, not per page. A section's store lives in its folder and is provided by its component; it calls `DisplayStore.refresh()` when it changes what's showing. The exception is a store the page itself needs while the panel is closed (the agent's, behind the prompt), which Home provides. Don't grow one store for the whole page.
+- Dependencies point one way: **components → feature store → `core/services` → `ApiClient` → `HttpClient`**. `ApiClient.stream()` uses `fetch` for server-sent events, which HttpClient can't read as they arrive. `core/models` can be imported anywhere.
 - Components never inject `HttpClient` or `ApiClient`, and never build `/api/...` URLs. Add a method to the resource's service in `core/services` instead.
 - Services return `Observable`s (RxJS stays in the HTTP layer). What templates read is held in **signals**, usually in a feature store.
 - Templates only display values. Anything derived for display (formatted times, labels, tones) is computed in a `computed()` view model in the component, not with pipes or method calls in the template. Time-relative text reads `Clock.now()` inside that computed so it updates every second.

@@ -2,9 +2,10 @@
 
 import json
 from collections.abc import AsyncGenerator
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
 from app.agent.turns import LLMNotConfigured, TurnInProgress
@@ -19,9 +20,16 @@ router = APIRouter(prefix="/threads", tags=["threads"])
 
 
 @router.get("")
-async def list_threads(db: DB) -> list[Thread]:
-    """Most recently active first."""
-    return await threads.list_all(db)
+async def list_threads(
+    db: DB,
+    days: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[Thread]:
+    """Most recently active first. With `days`, only threads with a message that were
+    active in that many days."""
+    since = (datetime.now(UTC) - timedelta(days=days)).isoformat() if days else None
+    return await threads.list_all(db, since=since, limit=limit, offset=offset)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -33,8 +41,12 @@ async def create_thread(db: DB, data: ThreadCreate) -> Thread:
 async def get_thread(db: DB, settings: AppSettings, thread_id: str) -> ThreadDetail:
     thread = found(await threads.get(db, thread_id), "thread", thread_id)
     turn_usage = await llm_calls.turn_totals(db, thread_id)
+    changes = await agent_changes.live_counts(db, thread_id)
     turns = [
-        t.model_copy(update={"usage": turn_usage[t.id]}) if t.id in turn_usage else t
+        t.model_copy(
+            update={"changes": changes.get(t.id, 0)}
+            | ({"usage": turn_usage[t.id]} if t.id in turn_usage else {})
+        )
         for t in await threads.list_turns(db, thread_id)
     ]
     context_tokens = await llm_calls.context_tokens(db, thread_id)

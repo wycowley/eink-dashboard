@@ -5,7 +5,8 @@
 }
 .navbar {
   position: fixed;
-  z-index: 1;
+  /* Above the agent's transcript, which scrolls up under it. */
+  z-index: 2;
   top: 20px;
   left: 20px;
 }
@@ -17,6 +18,11 @@
   left: 20px;
   width: var(--panel-width);
   overflow-y: auto;
+}
+/* Leaves room for the prompt, which sits under it. */
+.panel.agent {
+  bottom: calc(100dvh - var(--prompt-top, 100dvh) + 12px);
+  overflow: visible;
 }
 .slide-in {
   animation: slide-in 450ms var(--ease-out) both;
@@ -40,6 +46,9 @@
   justify-content: center;
   gap: 32px;
   padding: 16px;
+}
+:host(.agent-open) {
+  --panel-width: 420px;
 }
 :host(.panel-open) .stage {
   padding-left: calc(var(--panel-width) + 40px);
@@ -105,6 +114,17 @@
   box-shadow: var(--shadow-float);
   outline: none;
   caret-color: var(--accent);
+}
+:host(.agent-open) .prompt {
+  position: fixed;
+  z-index: 1;
+  left: 20px;
+  top: var(--prompt-top);
+  width: var(--panel-width);
+}
+.prompt-slot {
+  height: var(--prompt-height);
+  flex: none;
 }
 .prompt::placeholder {
   color: var(--muted);

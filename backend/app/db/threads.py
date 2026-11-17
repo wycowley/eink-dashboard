@@ -38,8 +38,20 @@ async def get(db: Database, thread_id: str) -> Thread | None:
     return _row_to_thread(row) if row else None
 
 
-async def list_all(db: Database) -> list[Thread]:
-    rows = await db.fetchall("SELECT * FROM threads ORDER BY updated_at DESC")
+async def list_all(
+    db: Database, *, since: str | None = None, limit: int | None = None, offset: int = 0
+) -> list[Thread]:
+    """Most recently active first. With `since`, only threads active since then that
+    have a message (an untitled thread was never sent one)."""
+    sql, params = "SELECT * FROM threads", []
+    if since is not None:
+        sql += " WHERE updated_at >= ? AND title != ''"
+        params.append(since)
+    sql += " ORDER BY updated_at DESC"
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params += [limit, offset]
+    rows = await db.fetchall(sql, tuple(params))
     return [_row_to_thread(r) for r in rows]
 
 
