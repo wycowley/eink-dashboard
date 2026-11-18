@@ -43,6 +43,8 @@ class Settings(BaseSettings):
 
     # Model calls per agent turn before it must wrap up.
     agent_max_steps: int = 15
+    # How long a turn waits for the user to type a requested secret.
+    secret_request_timeout_seconds: float = 900.0
     # Context size at which the web app suggests starting a new thread.
     agent_context_nudge_tokens: int = 100_000
 

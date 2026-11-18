@@ -11,17 +11,18 @@ import {
 import { ScreenPreview } from '../../shared/screen-preview/screen-preview';
 import { AgentPanel } from './agent-panel/agent-panel';
 import { AgentStore } from './agent-panel/agent-store';
+import { ConnectionsPanel } from './connections-panel/connections-panel';
 import { DisplayStore } from './display-store';
 import { NavSection, Navbar } from './navbar/navbar';
 import { ScreensPanel } from './screens-panel/screens-panel';
 
 /** Sections that have a panel so far. */
-const PANELS = new Set<NavSection>(['agent', 'screens']);
+const PANELS = new Set<NavSection>(['agent', 'screens', 'connections']);
 
 /** Layout shell: the navbar, the open section's panel, the preview and the prompt. */
 @Component({
   selector: 'app-home',
-  imports: [ScreenPreview, Navbar, ScreensPanel, AgentPanel],
+  imports: [ScreenPreview, Navbar, ScreensPanel, AgentPanel, ConnectionsPanel],
   providers: [DisplayStore, AgentStore],
   host: {
     '[class.panel-open]': 'section() !== null',

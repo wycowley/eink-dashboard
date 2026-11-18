@@ -28,6 +28,15 @@ export class ThreadsApi {
     return this.api.post<void>(`/threads/${threadId}/stop`);
   }
 
+  /** Stores the secret the agent asked for; no value only approves new hosts. */
+  answerSecret(threadId: string, requestId: string, value: string | null) {
+    return this.api.post<void>(`/threads/${threadId}/secret-requests/${requestId}`, { value });
+  }
+
+  cancelSecret(threadId: string, requestId: string) {
+    return this.api.post<void>(`/threads/${threadId}/secret-requests/${requestId}/cancel`);
+  }
+
   undo(threadId: string, turnId: string) {
     return this.api.post<UndoResult>(`/threads/${threadId}/turns/${turnId}/undo`);
   }

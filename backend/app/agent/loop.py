@@ -63,10 +63,12 @@ async def run_turn(
     for _ in range(max_steps):
         # Rebuilt every step: a skill loaded in one step adds its tools to the next.
         by_name = {tool.name: tool for tool in tools}
+        hosted: dict[str, dict[str, Any]] = {}
         for skill in loaded_skills(history):
             by_name.update({tool.name: tool for tool in skill.tools})
+            hosted.update({h["type"]: h for h in skill.hosted_tools})
         # What the model is told about each tool it may call.
-        definitions = [tool.definition() for tool in by_name.values()]
+        definitions = [tool.definition() for tool in by_name.values()] + list(hosted.values())
         if user_tools:
             definitions += user_tools.definitions
 
@@ -74,6 +76,15 @@ async def run_turn(
             instructions=INSTRUCTIONS, input=list(history), tools=definitions, on_text=on_text
         )
         await add(response.items)
+        for item in response.items:
+            # Hosted tools ran on the provider's side; show them like any other.
+            if item.get("type") == "web_search_call":
+                call_id = item.get("id", "")
+                await emit(
+                    {"type": "tool_call", "call_id": call_id, "name": "web_search", "arguments": "{}"}
+                )
+                ok = item.get("status") != "failed"
+                await emit({"type": "tool_result", "call_id": call_id, "ok": ok, "output": ""})
         calls = _function_calls(response.items)
         if not calls:
             return

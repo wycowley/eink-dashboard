@@ -22,6 +22,7 @@ def test_namespaces_and_tools(client):
         "description": "Get the forecast",
         "kind": "http",
         "namespace_id": ns_id,
+        "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}},
         "config": {"url": "https://example.com/{city}"},
     }
     created = client.post("/api/tools", json=tool)

@@ -378,10 +378,10 @@ async def test_automation_llm_calls_are_attributed(recorded, monkeypatch):
 
     monkeypatch.setattr(tool_registry, "get", lambda name: Chatty())
 
-    async def no_secrets(db, tool):
-        return {}
+    async def no_connection(db, tool):
+        return None
 
-    monkeypatch.setattr(executor, "_load_secrets", no_secrets)
+    monkeypatch.setattr(executor, "_connection", no_connection)
     automation = await automations.create(
         db,
         AutomationCreate(name="chatty", schedule={"kind": "manual"}, tool="weather", output_key="w"),

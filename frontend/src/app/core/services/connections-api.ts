@@ -22,6 +22,10 @@ export class ConnectionsApi {
     return this.api.delete(`/connections/${id}`);
   }
 
+  deleteSecret(id: string, name: string) {
+    return this.api.delete(`/connections/${id}/secrets/${encodeURIComponent(name)}`);
+  }
+
   setSecret(id: string, name: string, value: string) {
     return this.api.put<Connection>(`/connections/${id}/secrets/${encodeURIComponent(name)}`, {
       value,

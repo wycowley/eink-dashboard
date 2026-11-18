@@ -15,6 +15,7 @@ async def _row_to_connection(db: Database, row) -> Connection:
         provider=row["provider"],
         display_name=row["display_name"],
         scopes=from_json(row["scopes"]),
+        allowed_hosts=from_json(row["allowed_hosts"]),
         status=row["status"],
         last_ok_at=row["last_ok_at"],
         last_error=row["last_error"],
@@ -28,9 +29,18 @@ async def _row_to_connection(db: Database, row) -> Connection:
 async def create(db: Database, data: ConnectionCreate) -> Connection:
     connection_id, ts = new_id(), now()
     await db.execute(
-        "INSERT INTO connections (id, type, provider, display_name, scopes, created_at, "
-        "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (connection_id, data.type, data.provider, data.display_name, to_json(data.scopes), ts, ts),
+        "INSERT INTO connections (id, type, provider, display_name, scopes, allowed_hosts, "
+        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            connection_id,
+            data.type,
+            data.provider,
+            data.display_name,
+            to_json(data.scopes),
+            to_json(data.allowed_hosts),
+            ts,
+            ts,
+        ),
     )
     return await get(db, connection_id)
 
@@ -38,6 +48,21 @@ async def create(db: Database, data: ConnectionCreate) -> Connection:
 async def get(db: Database, connection_id: str) -> Connection | None:
     row = await db.fetchone("SELECT * FROM connections WHERE id = ?", (connection_id,))
     return await _row_to_connection(db, row) if row else None
+
+
+async def get_by_provider(db: Database, provider: str) -> Connection | None:
+    """The oldest connection for `provider`."""
+    row = await db.fetchone(
+        "SELECT * FROM connections WHERE provider = ? ORDER BY created_at LIMIT 1", (provider,)
+    )
+    return await _row_to_connection(db, row) if row else None
+
+
+async def set_allowed_hosts(db: Database, connection_id: str, hosts: list[str]) -> None:
+    await db.execute(
+        "UPDATE connections SET allowed_hosts = ?, updated_at = ? WHERE id = ?",
+        (to_json(hosts), now(), connection_id),
+    )
 
 
 async def list_all(db: Database) -> list[Connection]:

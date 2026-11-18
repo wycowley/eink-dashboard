@@ -6,7 +6,8 @@ A turn keeps running if the browser disconnects; its items are in the thread.
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 from app.config import Settings
@@ -14,8 +15,10 @@ from app.db import agent_changes, llm_calls, secrets, threads
 from app.db.database import Database
 from app.llm.client import API_KEY_SECRETS, LLMProvider, get_provider
 from app.llm.usage import Caller, calling_as
-from app.models import Turn
+from app.models import SecretRequest, Turn
 from app.runtime.scheduler import Runner
+from app.services import connections as connection_service
+from app.services.errors import SecretRequestError
 from app.services.journal import Journal
 
 from .loop import run_turn
@@ -39,6 +42,13 @@ class LLMNotConfigured(Exception):
     pass
 
 
+@dataclass
+class _PendingSecret:
+    thread_id: str
+    request: SecretRequest
+    answer: asyncio.Future[str]
+
+
 def _title(message: str) -> str:
     text = " ".join(message.split())
     return text if len(text) <= TITLE_CHARS else text[: TITLE_CHARS - 1] + "…"
@@ -51,6 +61,8 @@ class TurnManager:
         self._runner = runner
         # By thread id: one turn at a time per thread.
         self._tasks: dict[str, asyncio.Task] = {}
+        # By request id: turns waiting for the user to type a secret.
+        self._secrets: dict[str, _PendingSecret] = {}
 
     def is_running(self, thread_id: str) -> bool:
         return thread_id in self._tasks
@@ -118,7 +130,10 @@ class TurnManager:
                     message=message,
                     tools=BASE_TOOLS,
                     ctx=ToolContext(
-                        db=self._db, runner=self._runner, journal=Journal(self._db, turn.id)
+                        db=self._db,
+                        runner=self._runner,
+                        journal=Journal(self._db, turn.id),
+                        ask_secret=self._secret_asker(turn.thread_id, events.put),
                     ),
                     emit=events.put,
                     max_steps=self._settings.agent_max_steps,
@@ -161,6 +176,57 @@ class TurnManager:
             )
         finally:
             await events.put(None)
+
+    # --- secrets the agent asks the user for -----------------------------------
+
+    def _secret_asker(
+        self, thread_id: str, emit: Callable[[dict[str, Any]], Awaitable[None]]
+    ) -> Callable[[SecretRequest], Awaitable[str]]:
+        async def ask(request: SecretRequest) -> str:
+            answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+            self._secrets[request.id] = _PendingSecret(thread_id, request, answer)
+            result = "timed_out"
+            try:
+                await emit({"type": "secret_request", "request": request.model_dump(mode="json")})
+                result = await asyncio.wait_for(
+                    answer, self._settings.secret_request_timeout_seconds
+                )
+            except TimeoutError:
+                pass
+            finally:
+                del self._secrets[request.id]
+                await emit({"type": "secret_request_closed", "id": request.id, "result": result})
+            return result
+
+        return ask
+
+    def pending_secret(self, thread_id: str) -> SecretRequest | None:
+        for pending in self._secrets.values():
+            if pending.thread_id == thread_id:
+                return pending.request
+        return None
+
+    def _waiting(self, thread_id: str, request_id: str) -> _PendingSecret:
+        pending = self._secrets.get(request_id)
+        if pending is None or pending.thread_id != thread_id or pending.answer.done():
+            raise SecretRequestError("this request is no longer waiting for an answer")
+        return pending
+
+    async def answer_secret(self, thread_id: str, request_id: str, value: str | None) -> None:
+        """Store the secret and allow its hosts, then let the turn go on. The value
+        never enters the thread."""
+        pending = self._waiting(thread_id, request_id)
+        request = pending.request
+        if value is None and not request.has_value:
+            raise SecretRequestError("enter the key first")
+        await connection_service.set_secret(
+            self._db, request.connection_id, request.secret_name, value, add_hosts=request.hosts
+        )
+        if not pending.answer.done():
+            pending.answer.set_result("saved" if value is not None else "approved")
+
+    def cancel_secret(self, thread_id: str, request_id: str) -> None:
+        self._waiting(thread_id, request_id).answer.set_result("cancelled")
 
     def stop(self, thread_id: str) -> bool:
         """Cancel the thread's running turn, if any."""

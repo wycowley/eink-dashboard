@@ -11,7 +11,15 @@ from app.db.namespaces import NamespaceInUse
 from app.db.placements import UnknownWidget
 from app.db.widgets import WidgetInUse
 from app.display.screenshot import BrowserUnavailable
-from app.services.errors import NotFound, TriggerCycle, UnknownTool
+from app.services.errors import (
+    BuiltinTool,
+    InvalidTool,
+    NotFound,
+    SecretRequestError,
+    ToolInUse,
+    TriggerCycle,
+    UnknownTool,
+)
 
 # Starlette renamed the 422 constant across versions.
 UNPROCESSABLE = 422
@@ -68,6 +76,25 @@ def register(app: FastAPI) -> None:
     @app.exception_handler(UnknownTool)
     async def _unknown_tool(_: Request, exc: UnknownTool) -> JSONResponse:
         return _error(UNPROCESSABLE, str(exc))
+
+    @app.exception_handler(InvalidTool)
+    async def _invalid_tool(_: Request, exc: InvalidTool) -> JSONResponse:
+        return _error(UNPROCESSABLE, str(exc))
+
+    @app.exception_handler(BuiltinTool)
+    async def _builtin_tool(_: Request, exc: BuiltinTool) -> JSONResponse:
+        return _error(status.HTTP_409_CONFLICT, str(exc))
+
+    @app.exception_handler(ToolInUse)
+    async def _tool_in_use(_: Request, exc: ToolInUse) -> JSONResponse:
+        return _error(
+            status.HTTP_409_CONFLICT,
+            {"message": "tool is used by automations", "automations": exc.automations},
+        )
+
+    @app.exception_handler(SecretRequestError)
+    async def _secret_request(_: Request, exc: SecretRequestError) -> JSONResponse:
+        return _error(status.HTTP_409_CONFLICT, str(exc))
 
     @app.exception_handler(ValidationError)
     async def _validation(_: Request, exc: ValidationError) -> JSONResponse:

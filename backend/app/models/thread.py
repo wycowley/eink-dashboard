@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from .common import Model, Stored
+from .connection import SecretRequest
 from .usage import UsageTotals
 
 TurnStatus = Literal["running", "completed", "failed", "cancelled"]
@@ -52,3 +53,5 @@ class ThreadDetail(Thread):
     context_tokens: int
     # The context is large enough that a new thread would work better.
     suggest_new_thread: bool
+    # A running turn waiting for the user to enter a secret.
+    secret_request: SecretRequest | None = None

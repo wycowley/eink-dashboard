@@ -15,6 +15,7 @@ from app.models.common import Model
 
 from ..tools.automations import AUTOMATION_TOOLS
 from ..tools.base import AgentTool, ToolContext
+from ..tools.integrations import INTEGRATION_TOOLS
 from ..tools.layout import LAYOUT_TOOLS
 
 
@@ -24,6 +25,8 @@ class Skill:
     # One line for the base prompt: when to load it.
     summary: str
     tools: list[AgentTool]
+    # Provider-hosted tools (e.g. web search), as Responses API definitions.
+    hosted_tools: tuple[dict[str, Any], ...] = ()
 
     @property
     def guide(self) -> str:
@@ -37,6 +40,15 @@ SKILLS = {
             name="automations",
             summary="see, create, change, pause, delete or run automations; also for questions about them",
             tools=AUTOMATION_TOOLS,
+        ),
+        Skill(
+            name="integrations",
+            summary=(
+                "connect a new service or API (with an API key), see or fix the user's "
+                "connections and tools, or replace a key"
+            ),
+            tools=INTEGRATION_TOOLS,
+            hosted_tools=({"type": "web_search"},),
         ),
         Skill(
             name="layout",

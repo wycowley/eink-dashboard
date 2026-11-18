@@ -1,6 +1,6 @@
 # Agents
 
-Design for the conversational agent. Status: **steps 1 to 5 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, read-only tools, calling the user's tools, the services layer, the change journal and undo, skill loading, and the `automations` and `layout` skills). The `integrations` skill and `show_on_display` are not.
+Design for the conversational agent. Status: **steps 1 to 5 and the API-key part of step 7 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, read-only tools, calling the user's tools, the services layer, the change journal and undo, skill loading, and the `automations`, `layout` and `integrations` skills). OAuth, MCP and `show_on_display` are not.
 
 ## Summary
 
@@ -89,7 +89,7 @@ A few tools aren't data operations at all:
 | Tool                               | What it does                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------- |
 | `load_skill(name)`                 | Returns the skill's guide and adds its tools to the next request                      |
-| `request_secret(connection, name)` | UI action: the web app shows a secure input. The model gets back "set" or "cancelled" |
+| `request_api_key(service, secret_name, hosts, …)` | UI action: the chat shows a secure input and the turn waits. The model gets back `saved`, `approved`, `cancelled`, `timed_out` or `already_set` ([details](AUTHENTICATION.md#entering-an-api-key)) |
 | `start_oauth(provider)`            | UI action: sign-in button. The model gets back the connection status                  |
 
 ## Skills
@@ -106,7 +106,7 @@ A skill holds everything about its subject, reads and edits, so the tools sent o
 
 | Skill          | Guide covers                                                                            | Tools cover                                                  |
 | -------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `integrations` | HTTP tool definition, namespaces, secret naming, OAuth and MCP setup steps              | tools, namespaces, connections (no secret values), tool test |
+| `integrations` | Researching an API, HTTP tool definition, namespaces, secret naming, failures (OAuth and MCP later) | `list_integrations`, `get_tool`, `request_api_key`, `try_http_request`, create/update/delete tool, `test_tool`, `undo_changes`, hosted `web_search` |
 | `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | list, get, create, update, delete, run now, `undo_changes` |
 | `layout`       | 800×480 four-gray design rules, template rules, grid, conditions                        | screens, widgets, placements, `view_screen`, `undo_changes` |
 
@@ -231,7 +231,9 @@ app/api/
   usage.py
 ```
 
-Tools, namespaces and connections still go straight from their routers to `db/`; they move into `services/` with the `integrations` skill.
+Tools and namespaces (`services/tools.py`, journaled) and connections (`services/connections.py`, never journaled) go through `services/` too.
+
+A skill can carry provider-hosted tools (`Skill.hosted_tools`); `integrations` adds the Responses API's `web_search`, so it is only paid for while connecting a service.
 
 `services/` may import `runtime/`, `tools/`, `display/`, `auth/`, `db/` and `models/`. `agent/` may import `services/` and `llm/` as well. Only `api/` and `main.py` import `agent/`. Neither `services/` nor `agent/` imports `api/`.
 
@@ -243,7 +245,7 @@ Tools, namespaces and connections still go straight from their routers to `db/`;
 4. Skill loading and the `automations` skill. **Done.** It can only use tools that exist (weather, `llm_transform`) until step 7.
 5. `layout` skill and `view_screen`. **Done.** Not yet tried against the live model. A built-in icon set is still to add.
 6. `show_on_display` and the takeover screen.
-7. `integrations` skill (needs the HTTP executor and `auth/`).
+7. `integrations` skill. **API keys done** (HTTP executor, host binding, key card in chat, Connections panel). Next: the OAuth relay, then MCP, then generic OAuth.
 
 ## Not now
 

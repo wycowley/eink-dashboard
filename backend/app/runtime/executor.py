@@ -5,12 +5,15 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from app.db import automations, secrets, state, tools
+import httpx
+
+from app.db import automations, connections, secrets, state, tools
 from app.db.database import Database
 from app.llm.usage import Caller, calling_as
-from app.models import Automation, Tool
+from app.models import Automation, Connection, HttpToolConfig, Tool
 from app.models.automation import RunStatus, state_ref
 from app.tools import base  # importing registers the builtins
+from app.tools import http
 
 log = logging.getLogger(__name__)
 
@@ -25,18 +28,29 @@ def source_for(automation_id: str) -> str:
     return f"automation:{automation_id}"
 
 
-async def _load_secrets(db: Database, tool: Tool) -> dict[str, str]:
+async def _connection(db: Database, tool: Tool) -> Connection | None:
     if not tool.secrets:
-        return {}
+        return None
     if not tool.connection_id:
         raise ToolError(
-            f"tool {tool.name!r} needs secrets {tool.secrets} but has no connection; "
-            "link one with PUT /api/tools/{id}/connection"
+            f"tool {tool.name!r} needs secrets {tool.secrets} but has no connection"
         )
-    stored = await secrets.get_for_connection(db, tool.connection_id)
+    connection = await connections.get(db, tool.connection_id)
+    if connection is None:
+        raise ToolError(f"tool {tool.name!r} is linked to a connection that no longer exists")
+    return connection
+
+
+async def _load_secrets(db: Database, tool: Tool, connection: Connection | None) -> dict[str, str]:
+    if connection is None:
+        return {}
+    stored = await secrets.get_for_connection(db, connection.id)
     missing = [name for name in tool.secrets if name not in stored]
     if missing:
-        raise ToolError(f"connection for tool {tool.name!r} is missing secrets {missing}")
+        raise ToolError(
+            f"{connection.display_name} isn't set up yet: missing {', '.join(missing)}. "
+            "Add it on the Connections page."
+        )
     return {name: stored[name] for name in tool.secrets}
 
 
@@ -47,23 +61,102 @@ def _scrub(message: str, values: dict[str, str]) -> str:
     return message
 
 
-async def call_tool(db: Database, tool_name: str, inputs: dict[str, Any]) -> dict[str, Any]:
-    """Raises ToolError on any failure."""
+def _scrub_value(value: Any, values: dict[str, str]) -> Any:
+    """An API that echoes the key back mustn't put it in state or a prompt."""
+    if not values:
+        return value
+    if isinstance(value, str):
+        return _scrub(value, values)
+    if isinstance(value, dict):
+        return {_scrub(k, values): _scrub_value(v, values) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub_value(v, values) for v in value]
+    return value
+
+
+def _status_code(exc: Exception) -> int | None:
+    if isinstance(exc, http.HttpToolError):
+        return exc.status
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code
+    return None
+
+
+async def _run_tool(
+    tool: Tool, inputs: dict[str, Any], secret_values: dict[str, str], connection: Connection | None
+) -> Any:
+    if tool.kind == "http":
+        return await http.run(
+            HttpToolConfig.model_validate(tool.config),
+            tool.input_schema,
+            inputs,
+            secret_values,
+            allowed_hosts=connection.allowed_hosts if connection else None,
+        )
+    if tool.kind == "builtin":
+        impl = base.get(tool.name)
+        if impl is None:
+            raise ToolError(f"builtin tool {tool.name!r} has a db row but no registered code")
+        return await impl.run(inputs, secret_values)
+    # TODO: mcp/code executors.
+    raise ToolError(f"running {tool.kind} tools isn't implemented yet")
+
+
+async def call_tool(db: Database, tool_name: str, inputs: dict[str, Any]) -> Any:
+    """Raises ToolError on any failure. Keeps the tool's connection status current."""
     tool = await tools.get_by_name(db, tool_name)
     if tool is None:
         raise ToolError(f"no tool named {tool_name!r}")
-    if tool.kind != "builtin":
-        # TODO: http/mcp/code executors.
-        raise ToolError(f"running {tool.kind} tools isn't implemented yet")
-    impl = base.get(tool.name)
-    if impl is None:
-        raise ToolError(f"builtin tool {tool.name!r} has a db row but no registered code")
-
-    secret_values = await _load_secrets(db, tool)
+    connection = await _connection(db, tool)
+    secret_values = await _load_secrets(db, tool, connection)
     try:
-        return await impl.run(inputs, secret_values)
+        result = await _run_tool(tool, inputs, secret_values, connection)
+    except ToolError:
+        raise
+    except Exception as exc:
+        message = _scrub(f"{type(exc).__name__}: {exc}", secret_values)
+        if connection is not None:
+            code = _status_code(exc)
+            if code in (401, 403):
+                await connections.set_status(
+                    db, connection.id, "needs_reauth", error=f"rejected the key (HTTP {code})"
+                )
+                message += f" ({connection.display_name} rejected the key; replace it on the Connections page)"
+            elif (code is not None and code >= 500) or isinstance(exc, httpx.TransportError):
+                await connections.set_status(db, connection.id, "error", error=message[:300])
+        raise ToolError(message) from None
+    if connection is not None:
+        await connections.set_status(db, connection.id, "connected")
+    return _scrub_value(result, secret_values)
+
+
+async def try_http(
+    db: Database,
+    config: HttpToolConfig,
+    inputs: dict[str, Any],
+    *,
+    connection_id: str | None,
+    secret_names: list[str],
+) -> http.HttpResponse:
+    """Send a draft http tool's request without saving it; any status comes back.
+    Raises ToolError, scrubbed, if it can't be sent."""
+    secret_values: dict[str, str] = {}
+    allowed_hosts = None
+    connection = None
+    if secret_names:
+        draft = Tool.model_construct(name="draft", secrets=secret_names, connection_id=connection_id)
+        connection = await _connection(db, draft)
+        secret_values = await _load_secrets(db, draft, connection)
+        allowed_hosts = connection.allowed_hosts
+    try:
+        response = await http.send(config, inputs, secret_values, allowed_hosts=allowed_hosts)
     except Exception as exc:
         raise ToolError(_scrub(f"{type(exc).__name__}: {exc}", secret_values)) from None
+    if connection is not None and response.status in (401, 403):
+        await connections.set_status(
+            db, connection.id, "needs_reauth", error=f"rejected the key (HTTP {response.status})"
+        )
+    return http.HttpResponse(response.status, _scrub_value(response.body, secret_values))
 
 
 async def resolve_inputs(db: Database, inputs: Any) -> Any:

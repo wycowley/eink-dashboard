@@ -88,6 +88,24 @@ Every LLM call is recorded with its tokens and cost.
 3. Describe a layout → the agent generates a screen → preview it against current state.
 4. Sync to the display.
 
+## Next up
+
+Gaps to close soon, before the stretch goals.
+
+- **Richer conditions for screens and widgets.** A condition is one state key compared once (`exists`, `truthy`, `eq`, `ne`, `gt`, `lt`), so it can't say "between 7 and 9 AM" or "weekdays only", and the agent fails when asked. Add `all` / `any` / `not` to combine conditions, `gte` / `lte` and `in`, and time-of-day ranges that can cross midnight (e.g. 22:00–06:00), using the existing `time.*` state. Then teach the `layout` skill to use them.
+- **Human in the loop for tools with side effects.** Tools that change things outside the dashboard (send an email, create an event, post to an API) carry a flag. Before running one, the agent's turn pauses and the chat shows what it is about to do, with Approve / Decline. It works like the key card: the turn waits, and the model gets back only the user's decision. Automations can't run flagged tools unattended unless the user allowed that when creating them. Needed before any `POST`/`PUT`/`DELETE` http tool or MCP tool with side effects.
+- **Viewing the context window.** The backend already returns `context_tokens` and `suggest_new_thread` for each thread (nudge at 100,000 tokens), but the home page shows neither. Show how full the thread is in the agent panel, and suggest starting a new thread when it is large.
+- **Viewing pricing.** Every LLM call is recorded with its cost (`llm_calls`, `GET /api/usage`, per-turn usage in `turn_finished`), but only the admin page logs it. Show the cost of each turn and thread in the chat, and add a usage view: totals by day, by source and by automation, with the projected daily cost of interval automations that use `llm_transform`. Later: the optional daily budget from [AGENTS.md](AGENTS.md#usage-and-cost).
+
+- **Drop `store=False` for agent calls.** Today nothing is kept on OpenAI's side, so every response's reasoning comes back as `encrypted_content` and is sent back on each call. Let OpenAI store responses and continue from the previous one instead. The Pi still keeps its own copy of every item for reopening and replay. This changes the "the Pi's copy is the only copy" rule in [AGENTS.md](AGENTS.md#threads).
+- **Cut the agent's input tokens.** A simple HTTP integration thread took 30 calls and ~1M input tokens, mostly from re-sending the same things:
+    - Tell the model which skills are already loaded (they persist across a thread's turns), and have `load_skill` return "already loaded" instead of the guide again. Loading a skill also changes the tool list, which breaks the prompt cache for that call.
+    - Reword the base prompt and the guides' "look first" steps, which make the agent re-list and re-read everything every turn. Results from earlier in the thread are still valid unless something changed. Possibly tell the model what changed since its last turn, from the journal and state timestamps.
+    - Smaller tool results: `read_state` without a prefix lists keys instead of dumping every value; `try_http_request` and `test_tool` previews cut to about 1.5k characters plus the schema.
+    - Trim long tool results once, when their turn ends, and store the trimmed version, so the history stays stable for caching. Don't rewrite old items on every turn.
+    - Fewer steps: e.g. `create_http_tool` runs the tool once and returns the result.
+    - Trim tool schemas and descriptions, starting with `layout` (12k characters).
+
 ## Stretch goals
 
 - MCP server integration

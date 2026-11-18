@@ -1,0 +1,81 @@
+<h2>Connections</h2>
+
+@if (store.views(); as views) {
+  <ul class="list">
+    @for (view of views; track view.connection.id) {
+      @let c = view.connection;
+      @let state = status(view);
+      <li class="card" (mouseleave)="confirming.set(null)">
+        <div class="head">
+          <span class="name">{{ c.display_name }}</span>
+          @if (confirming() === c.id) {
+            <button type="button" class="remove confirm" (click)="store.remove(c)">Remove</button>
+          } @else {
+            <button
+              type="button"
+              class="remove"
+              title="Remove"
+              [attr.aria-label]="'Remove ' + c.display_name"
+              (click)="confirming.set(c.id)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h16 M10 11v6 M14 11v6 M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12 M9 7V4h6v3" />
+              </svg>
+            </button>
+          }
+        </div>
+        <p class="status" [class.warn]="state.tone === 'warn'">
+          <span class="dot" aria-hidden="true"></span>{{ state.text }}
+        </p>
+        @if (confirming() === c.id && view.tools.length) {
+          <p class="note warn">What uses it will stop working until it is connected again.</p>
+        }
+
+        @if (view.tools.length) {
+          <p class="note">Used for {{ view.tools.map(t => humanize(t.name)).join(', ') }}</p>
+        }
+
+        <ul class="keys">
+          @for (key of keys(view); track key.name) {
+            <li>
+              @if (isEditing(c, key.name)) {
+                <form class="key-form" (submit)="save($event, c, key.name, field)">
+                  <input
+                    #field
+                    class="key-input"
+                    type="password"
+                    autocomplete="off"
+                    spellcheck="false"
+                    data-1p-ignore
+                    [attr.aria-label]="'New ' + keyLabel(key.name)"
+                    placeholder="Paste the new key"
+                  />
+                  <button type="submit" class="save">Save</button>
+                  <button type="button" class="link" (click)="editing.set(null)">Cancel</button>
+                </form>
+              } @else {
+                <span class="key-label">{{ keyLabel(key.name) }}</span>
+                <span class="key-value" [class.warn]="!key.saved">{{ key.saved ? '••••••••' : 'Not added' }}</span>
+                <button type="button" class="link" (click)="edit(c, key.name)">
+                  {{ key.saved ? 'Replace' : 'Add' }}
+                </button>
+              }
+            </li>
+          }
+        </ul>
+
+        @if (c.allowed_hosts.length) {
+          <p class="note hosts">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v10H6z M9 11V8a3 3 0 0 1 6 0v3" /></svg>
+            Only sent to {{ c.allowed_hosts.join(', ') }}
+          </p>
+        }
+        @if (store.errors()[c.id]; as error) {
+          <p class="note warn">{{ error }}</p>
+        }
+      </li>
+    } @empty {
+      <li class="empty">Nothing connected yet. Ask the agent to connect a service, like your transit line or to-do app.</li>
+    }
+  </ul>
+}

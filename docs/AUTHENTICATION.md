@@ -19,6 +19,25 @@ Prefer the simplest type that works.
 - All credentials (API keys, secret URLs, OAuth access/refresh tokens, MCP client registrations) are stored in the secrets table, never in tool definitions, dashboard state or LLM prompts.
 - Secrets belong to a [connection](#connections-and-health). The caller (the automation executor or the test endpoint) loads the secrets for a tool's connection and passes them into `run()`. Tools never read the secrets table themselves.
 - The caller refreshes expired OAuth access tokens before passing them in.
+- Secret values are scrubbed from tool errors and results before they reach state, a prompt or a log.
+
+### Host binding
+
+A connection lists the hosts its secrets may be sent to (`allowed_hosts`, e.g. `api.wmata.com`). This blocks a prompt-injected agent from building a tool that sends a key somewhere else.
+
+- The `http` executor refuses to fill `{secret:…}` into a request whose final URL host isn't allowed. Redirects aren't followed.
+- A tool that sends secrets can't have placeholders in its URL's host, and its host must already be allowed when it is saved.
+- Hosts are only added when the user approves them: they are shown on the key card in chat and added when the user saves. The agent can't add hosts any other way.
+- Builtin tools are trusted code and aren't host-bound.
+
+### Entering an API key
+
+1. The agent calls `request_api_key` (service, secret name, hosts, plain-language steps, sign-up link). The backend creates or reuses the provider's connection.
+2. The chat shows a secure card. The turn waits (15 minutes at most) for the user.
+3. The web app posts the value to `POST /api/threads/{id}/secret-requests/{request_id}`. It goes straight to the secrets table and the hosts are approved. The model only sees `saved`, `approved`, `cancelled`, `timed_out` or `already_set`.
+4. If a stored key is rejected (401/403), the connection becomes `needs_reauth` and the agent asks again with a "Replace your key" card.
+
+Keys can also be replaced or removed on the Connections panel of the home page.
 
 ## Connections and health
 
@@ -26,7 +45,7 @@ Prefer the simplest type that works.
 
 Every set of credentials belongs to a **connection**: one Google account, one Notion MCP server, one Todoist key. Tools reference a `connection_id`, never raw secrets. Each connection tracks:
 
-- type (API key, OAuth, MCP), provider, display name, scopes
+- type (API key, OAuth, MCP), provider, display name, scopes, allowed hosts
 - `status`: `connected` | `expiring` | `needs_reauth` | `error`
 - `last_ok_at`, `last_error`, `expires_at` (when known)
 

@@ -7,7 +7,9 @@ from pydantic import computed_field
 
 from .common import Model
 
-ChangeEntity = Literal["automation", "widget", "screen", "placement", "state"]
+ChangeEntity = Literal[
+    "automation", "widget", "screen", "placement", "state", "tool", "namespace"
+]
 ChangeKind = Literal["created", "changed", "deleted"]
 
 

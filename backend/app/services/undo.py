@@ -4,15 +4,28 @@ restoring what it changed or deleted. Restores keep the original ids."""
 import logging
 from typing import Any
 
-from app.db import agent_changes, automations, placements, screens, state, widgets
+from app.db import (
+    agent_changes,
+    automations,
+    namespaces,
+    placements,
+    screens,
+    state,
+    tools,
+    widgets,
+)
 from app.db.database import Database
 from app.models import (
     Automation,
     AutomationCreate,
     Change,
+    Namespace,
+    NamespaceCreate,
     Placement,
     Screen,
     SkippedChange,
+    Tool,
+    ToolCreate,
     UndoResult,
     Widget,
     WidgetCreate,
@@ -22,6 +35,7 @@ from app.runtime.executor import source_for
 from app.runtime.scheduler import Runner
 
 from .automations import check_no_cycle, start_if_inputs_exist
+from .tools import check_tool_unused
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +47,8 @@ _EDITABLE = {
     "automation": set(AutomationCreate.model_fields),
     "widget": set(WidgetCreate.model_fields),
     "screen": set(ScreenFields.model_fields) | {"placements"},
+    "tool": set(ToolCreate.model_fields),
+    "namespace": set(NamespaceCreate.model_fields),
 }
 
 
@@ -69,6 +85,10 @@ async def _current(db: Database, change: Change) -> dict[str, Any] | None:
             return _dump(await screens.get(db, change.entity_id))
         case "state":
             return _dump(await state.get(db, change.entity_id))
+        case "tool":
+            return _dump(await tools.get(db, change.entity_id))
+        case "namespace":
+            return _dump(await namespaces.get(db, change.entity_id))
         case "placement":
             screen_id = (change.before or change.after)["screen_id"]
             screen = await screens.get(db, screen_id)
@@ -100,6 +120,11 @@ async def _remove(db: Database, runner: Runner, change: Change) -> None:
             await placements.remove(db, change.after["screen_id"], change.entity_id)
         case "state":
             await state.delete(db, change.entity_id)
+        case "tool":
+            await check_tool_unused(db, change.after["name"])
+            await tools.delete(db, change.entity_id)
+        case "namespace":
+            await namespaces.delete(db, change.entity_id)
 
 
 async def _restore(db: Database, runner: Runner, change: Change) -> None:
@@ -125,6 +150,10 @@ async def _restore(db: Database, runner: Runner, change: Change) -> None:
             placement = Placement.model_validate(before["placement"])
             if await placements.restore(db, before["screen_id"], placement) is None:
                 raise _Skip("its screen no longer exists")
+        case "tool":
+            await tools.restore(db, Tool.model_validate(before))
+        case "namespace":
+            await namespaces.restore(db, Namespace.model_validate(before))
         case "state":
             if await state.write(db, change.entity_id, before["value"], source=before["source"]):
                 await runner.notify_changed([change.entity_id])

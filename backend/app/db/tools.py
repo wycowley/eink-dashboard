@@ -92,3 +92,17 @@ async def set_connection(db: Database, tool_id: str, connection_id: str | None) 
         (connection_id, now(), tool_id),
     )
     return await get(db, tool_id) if count else None
+
+
+async def restore(db: Database, tool: Tool) -> None:
+    """Put a tool back with its original id, for undo."""
+    await db.execute(
+        f"INSERT INTO tools (id, {_COLUMNS}, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, "
+        "kind = excluded.kind, namespace_id = excluded.namespace_id, "
+        "input_schema = excluded.input_schema, output_schema = excluded.output_schema, "
+        "secrets = excluded.secrets, connection_id = excluded.connection_id, "
+        "config = excluded.config, updated_at = excluded.updated_at",
+        (tool.id, *_values(tool), tool.created_at.isoformat(), now()),
+    )

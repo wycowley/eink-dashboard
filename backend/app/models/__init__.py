@@ -10,7 +10,13 @@ from .automation import (
 )
 from .change import Change, ChangeEntity, ChangeKind, SkippedChange, UndoResult
 from .display import DisplayScreen, DisplayStatus, PinRequest
-from .connection import Connection, ConnectionCreate, ConnectionStatus
+from .connection import (
+    Connection,
+    ConnectionCreate,
+    ConnectionStatus,
+    SecretAnswer,
+    SecretRequest,
+)
 from .namespace import Namespace, NamespaceCreate
 from .placement import Placement, PlacementCreate, PlacementUpdate
 from .screen import Screen, ScreenCreate, ScreenOrder, ScreenRules, ScreenUpdate
@@ -50,6 +56,8 @@ __all__ = [
     "ScreenOrder",
     "ScreenRules",
     "ScreenUpdate",
+    "SecretAnswer",
+    "SecretRequest",
     "SkippedChange",
     "StateCondition",
     "StateEntry",

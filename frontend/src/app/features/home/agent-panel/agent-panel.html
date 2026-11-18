@@ -41,6 +41,22 @@
                     }
                   }
                 </div>
+              } @else if (part.kind === 'secret') {
+                @if (part.state === 'pending' || part.state === 'sending') {
+                  <app-secret-card
+                    animate.enter="fade-up"
+                    [request]="part.request"
+                    [sending]="part.state === 'sending'"
+                    [error]="part.error"
+                    (save)="store.answerSecret(message, part.request, $event)"
+                    (cancel)="store.cancelSecret(message, part.request)"
+                  />
+                } @else {
+                  <p class="tool" [class.failed]="part.state === 'cancelled' || part.state === 'timed_out'" [class.done]="part.state === 'saved' || part.state === 'approved'">
+                    <span class="mark" aria-hidden="true"></span>
+                    {{ secretSummary(part.request, part.state) }}
+                  </p>
+                }
               } @else {
                 <p class="tool" [class]="part.state">
                   <span class="mark" aria-hidden="true"></span>

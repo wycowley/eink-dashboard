@@ -23,3 +23,22 @@ class UnknownTool(ValueError):
     def __init__(self, name: str):
         super().__init__(f"no tool named {name!r}")
         self.name = name
+
+
+class InvalidTool(ValueError):
+    """A tool definition that can't work as written."""
+
+
+class BuiltinTool(PermissionError):
+    def __init__(self, action: str):
+        super().__init__(f"builtin tools are defined in code and can't be {action}")
+
+
+class ToolInUse(ValueError):
+    def __init__(self, name: str, automations: list[str]):
+        super().__init__(f"tool {name!r} is used by automations: {', '.join(automations)}")
+        self.automations = automations
+
+
+class SecretRequestError(ValueError):
+    """A secret request that is gone, or an answer it can't take."""

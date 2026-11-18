@@ -11,6 +11,8 @@
   <app-screens-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
 } @else if (section() === 'agent') {
   <app-agent-panel class="panel agent" animate.enter="slide-in" animate.leave="slide-out" />
+} @else if (section() === 'connections') {
+  <app-connections-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
 }
 <main class="stage">
   @if (display.activeId(); as id) {

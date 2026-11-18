@@ -10,7 +10,16 @@ from fastapi.responses import StreamingResponse
 
 from app.agent.turns import LLMNotConfigured, TurnInProgress
 from app.db import agent_changes, llm_calls, threads
-from app.models import Change, Thread, ThreadCreate, ThreadDetail, Turn, TurnCreate, UndoResult
+from app.models import (
+    Change,
+    SecretAnswer,
+    Thread,
+    ThreadCreate,
+    ThreadDetail,
+    Turn,
+    TurnCreate,
+    UndoResult,
+)
 from app.services.undo import undo_turn
 
 from .deps import DB, AppSettings, AutomationRunner, Turns
@@ -38,7 +47,9 @@ async def create_thread(db: DB, data: ThreadCreate) -> Thread:
 
 
 @router.get("/{thread_id}")
-async def get_thread(db: DB, settings: AppSettings, thread_id: str) -> ThreadDetail:
+async def get_thread(
+    db: DB, settings: AppSettings, manager: Turns, thread_id: str
+) -> ThreadDetail:
     thread = found(await threads.get(db, thread_id), "thread", thread_id)
     turn_usage = await llm_calls.turn_totals(db, thread_id)
     changes = await agent_changes.live_counts(db, thread_id)
@@ -57,6 +68,7 @@ async def get_thread(db: DB, settings: AppSettings, thread_id: str) -> ThreadDet
         usage=await llm_calls.thread_totals(db, thread_id),
         context_tokens=context_tokens,
         suggest_new_thread=context_tokens >= settings.agent_context_nudge_tokens,
+        secret_request=manager.pending_secret(thread_id),
     )
 
 
@@ -74,8 +86,9 @@ def _sse(event: dict[str, Any]) -> str:
 @router.post("/{thread_id}/turns")
 async def create_turn(db: DB, turns: Turns, thread_id: str, data: TurnCreate) -> StreamingResponse:
     """Send a message. Streams `text/event-stream` events until the turn ends:
-    `turn_started`, `text` (delta), `tool_call`, `tool_result`, `turn_finished`
-    (status, error, usage, changes). The turn keeps running if the client disconnects."""
+    `turn_started`, `text` (delta), `tool_call`, `tool_result`, `secret_request`,
+    `secret_request_closed`, `turn_finished` (status, error, usage, changes). The turn
+    keeps running if the client disconnects."""
     found(await threads.get(db, thread_id), "thread", thread_id)
     try:
         events = await turns.start(thread_id, data.message)
@@ -102,6 +115,25 @@ async def stop_turn(db: DB, turns: Turns, thread_id: str) -> None:
     """Stop the turn in progress, if there is one."""
     found(await threads.get(db, thread_id), "thread", thread_id)
     turns.stop(thread_id)
+
+
+@router.post("/{thread_id}/secret-requests/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def answer_secret_request(
+    db: DB, turns: Turns, thread_id: str, request_id: str, body: SecretAnswer
+) -> None:
+    """Store the secret the agent asked for (or, with no value, only approve its new
+    hosts). The value goes straight to the secrets table, never into the thread.
+    409 if the request isn't waiting any more."""
+    found(await threads.get(db, thread_id), "thread", thread_id)
+    await turns.answer_secret(thread_id, request_id, body.value)
+
+
+@router.post(
+    "/{thread_id}/secret-requests/{request_id}/cancel", status_code=status.HTTP_204_NO_CONTENT
+)
+async def cancel_secret_request(db: DB, turns: Turns, thread_id: str, request_id: str) -> None:
+    found(await threads.get(db, thread_id), "thread", thread_id)
+    turns.cancel_secret(thread_id, request_id)
 
 
 async def _turn_in_thread(db: DB, thread_id: str, turn_id: str) -> Turn:

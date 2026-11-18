@@ -4,13 +4,14 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.db import connections, namespaces, tools
+from app.db import tools
 from app.models import Tool, ToolCreate
 from app.models.common import Model
 from app.runtime.executor import ToolError, call_tool, resolve_inputs
+from app.services import tools as service
 
 from .deps import DB
-from .errors import UNPROCESSABLE, found
+from .errors import UNPROCESSABLE
 
 router = APIRouter(prefix="/tools", tags=["tools"])
 
@@ -23,18 +24,6 @@ class ToolConnection(Model):
     connection_id: str | None
 
 
-async def _check_refs(db: DB, data: ToolCreate) -> None:
-    """422 instead of a generic FK conflict."""
-    if not await namespaces.get(db, data.namespace_id):
-        raise HTTPException(
-            UNPROCESSABLE, f"namespace {data.namespace_id} doesn't exist"
-        )
-    if data.connection_id and not await connections.get(db, data.connection_id):
-        raise HTTPException(
-            UNPROCESSABLE, f"connection {data.connection_id} doesn't exist"
-        )
-
-
 @router.get("")
 async def list_tools(db: DB, namespace_id: str | None = None) -> list[Tool]:
     if namespace_id:
@@ -44,47 +33,33 @@ async def list_tools(db: DB, namespace_id: str | None = None) -> list[Tool]:
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_tool(db: DB, data: ToolCreate) -> Tool:
-    await _check_refs(db, data)
-    return await tools.create(db, data)
+    return await service.create(db, data)
 
 
 @router.get("/{tool_id}")
 async def get_tool(db: DB, tool_id: str) -> Tool:
-    return found(await tools.get(db, tool_id), "tool", tool_id)
-
-
-def _reject_builtin(tool: Tool, action: str) -> None:
-    if tool.kind == "builtin":
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, f"builtin tools are defined in code and can't be {action}"
-        )
+    return await service.get(db, tool_id)
 
 
 @router.put("/{tool_id}")
 async def update_tool(db: DB, tool_id: str, data: ToolCreate) -> Tool:
-    _reject_builtin(found(await tools.get(db, tool_id), "tool", tool_id), "edited")
-    await _check_refs(db, data)
-    return found(await tools.update(db, tool_id, data), "tool", tool_id)
+    return await service.update(db, tool_id, data)
 
 
 @router.delete("/{tool_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_tool(db: DB, tool_id: str) -> None:
-    _reject_builtin(found(await tools.get(db, tool_id), "tool", tool_id), "deleted")
-    found(await tools.delete(db, tool_id), "tool", tool_id)
+    await service.delete(db, tool_id)
 
 
 @router.put("/{tool_id}/connection")
 async def set_tool_connection(db: DB, tool_id: str, body: ToolConnection) -> Tool:
-    found(await tools.get(db, tool_id), "tool", tool_id)
-    if body.connection_id and not await connections.get(db, body.connection_id):
-        raise HTTPException(UNPROCESSABLE, f"connection {body.connection_id} doesn't exist")
-    return found(await tools.set_connection(db, tool_id, body.connection_id), "tool", tool_id)
+    return await service.set_connection(db, tool_id, body.connection_id)
 
 
 @router.post("/{tool_id}/test")
-async def test_tool(db: DB, tool_id: str, body: ToolTestRequest) -> dict:
+async def test_tool(db: DB, tool_id: str, body: ToolTestRequest) -> Any:
     """Run once without writing state. A failing tool is a 422 with the scrubbed error."""
-    tool = found(await tools.get(db, tool_id), "tool", tool_id)
+    tool = await service.get(db, tool_id)
     try:
         return await call_tool(db, tool.name, await resolve_inputs(db, body.inputs))
     except ToolError as exc:

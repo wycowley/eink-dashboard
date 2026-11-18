@@ -122,6 +122,12 @@ async def test_namespace_migration_parks_existing_tools(tmp_path):
         for table in ("agent_changes", "thread_items", "turns", "threads", "llm_calls"):
             await conn.execute(f"DROP TABLE {table}")
         schema_1 =_migrations()[0][1].read_text()
+        await conn.execute("DROP TABLE secrets")
+        await conn.execute("DROP TABLE connections")
+        for table in ("connections", "secrets"):
+            await conn.execute(
+                next(s for s in _split_sql(schema_1) if s.startswith(f"CREATE TABLE {table}"))
+            )
         tools_ddl = next(s for s in _split_sql(schema_1) if s.startswith("CREATE TABLE tools"))
         await conn.execute(tools_ddl)
         await conn.execute(

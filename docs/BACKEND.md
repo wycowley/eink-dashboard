@@ -40,7 +40,7 @@ backend/
     - `client.py`: the only code that calls LLM providers. A small `LLMProvider` interface; only OpenAI (Responses API) for now. Set with `EINK_LLM_PROVIDER` / `EINK_LLM_MODEL` (default `gpt-6-luna`). The API key is the `openai_api_key` secret on a connection.
     - `usage.py`: every provider call reports its tokens and duration here, tagged with its caller (agent turn or automation), and it writes them to `llm_calls` with a cost. `main.py` gives it the database and price table at startup.
     - later, the judge.
-- **`services/`** holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations), the per-turn change journal and undo. It raises its own errors (`services/errors.py`), never `HTTPException`. Routers are thin wrappers over it; reads with no logic (lists) may still go straight to `db/`. Tools, namespaces and connections move in with the `integrations` skill.
+- **`services/`** holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations), the per-turn change journal and undo. It raises its own errors (`services/errors.py`), never `HTTPException`. Routers are thin wrappers over it; reads with no logic (lists) may still go straight to `db/`. Tools, namespaces and connections are in it too.
 - **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, hand-declared agent tools that call `services/`, and loadable skills (`automations` and `layout` so far). Design: [AGENTS.md](AGENTS.md).
 - **`display/`** turns a screen plus current state into pixels on the panel. The first two items are built:
     - `render.py` turns a screen and current state into the HTML page; `conditions.py` evaluates state conditions.
@@ -87,7 +87,7 @@ Callers (automations, the "test this tool" endpoint, agents) go through the regi
 ```
 app/tools/
   base.py          # Tool interface + registry
-  http.py          # executor for declarative HTTP tools
+  http.py          # executor for declarative HTTP tools: placeholders, host binding, response_path
   mcp.py           # generic remote MCP client: list_tools → cache, call_tool
   builtin/
     weather.py

@@ -61,3 +61,13 @@ async def delete(db: Database, namespace_id: str) -> bool:
     if rows:
         raise NamespaceInUse(namespace_id, [r["name"] for r in rows])
     return await db.execute("DELETE FROM namespaces WHERE id = ?", (namespace_id,)) > 0
+
+
+async def restore(db: Database, namespace: Namespace) -> None:
+    """Put a namespace back with its original id, for undo."""
+    await db.execute(
+        "INSERT INTO namespaces (id, name, description, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, "
+        "description = excluded.description, updated_at = excluded.updated_at",
+        (namespace.id, namespace.name, namespace.description, namespace.created_at.isoformat(), now()),
+    )

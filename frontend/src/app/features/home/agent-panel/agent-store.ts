@@ -1,13 +1,21 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, Subscription, map, of, switchMap, tap } from 'rxjs';
+import { Observable, Subscription, filter, map, of, switchMap, take, tap, timer } from 'rxjs';
 import { ApiError } from '../../../core/api/api-error';
-import { AgentEvent, Thread, ThreadDetail } from '../../../core/models';
+import { AgentEvent, SecretRequest, SecretResult, Thread, ThreadDetail } from '../../../core/models';
 import { ThreadsApi } from '../../../core/services';
 import { DisplayStore } from '../display-store';
 
+export type SecretState = 'pending' | 'sending' | SecretResult;
+
 export type AgentPart =
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; callId: string; name: string; state: 'running' | 'done' | 'failed' };
+  | { kind: 'tool'; callId: string; name: string; state: 'running' | 'done' | 'failed' }
+  /** The agent asking for a key; `request` is partial when rebuilt from history. */
+  | { kind: 'secret'; request: SecretRequest; state: SecretState; error?: string };
+
+/** The agent tool behind a secret card. */
+export const SECRET_TOOL = 'request_api_key';
+const POLL_MS = 2000;
 
 export interface AgentMessage {
   id: number;
@@ -48,6 +56,8 @@ export class AgentStore {
 
   private nextId = 0;
   private turn?: Subscription;
+  /** Follows a turn that was already running when its thread was opened. */
+  private watching?: Subscription;
 
   send(text: string): void {
     const message = text.trim();
@@ -91,9 +101,34 @@ export class AgentStore {
     });
   }
 
+  /** Sends the key the agent asked for; `null` only approves new hosts for a stored one. */
+  answerSecret(message: AgentMessage, request: SecretRequest, value: string | null): void {
+    const id = this.threadId();
+    if (!id) return;
+    this.patchSecret(message.id, request.id, { state: 'sending', error: undefined });
+    this.threadsApi.answerSecret(id, request.id, value).subscribe({
+      // A live stream also reports this; a resumed thread only learns it here.
+      next: () => this.patchSecret(message.id, request.id, { state: value === null ? 'approved' : 'saved' }),
+      error: (err: unknown) =>
+        this.patchSecret(message.id, request.id, { state: 'pending', error: errorText(err) }),
+    });
+  }
+
+  cancelSecret(message: AgentMessage, request: SecretRequest): void {
+    const id = this.threadId();
+    if (!id) return;
+    this.patchSecret(message.id, request.id, { state: 'sending' });
+    this.threadsApi.cancelSecret(id, request.id).subscribe({
+      next: () => this.patchSecret(message.id, request.id, { state: 'cancelled' }),
+      error: (err: unknown) =>
+        this.patchSecret(message.id, request.id, { state: 'pending', error: errorText(err) }),
+    });
+  }
+
   /** Back to the thread list. A turn still running carries on in the background. */
   leave(): void {
     this.turn?.unsubscribe();
+    this.watching?.unsubscribe();
     this.threadId.set(null);
     this.title.set('');
     this.messages.set([]);
@@ -102,12 +137,30 @@ export class AgentStore {
 
   resume(thread: Thread): void {
     this.turn?.unsubscribe();
+    this.watching?.unsubscribe();
     this.threadId.set(thread.id);
     this.title.set(thread.title);
     this.messages.set([]);
     this.threadsApi.get(thread.id).subscribe((detail) => {
-      if (this.threadId() === thread.id) this.messages.set(this.fromDetail(detail));
+      if (this.threadId() !== thread.id) return;
+      this.messages.set(this.fromDetail(detail));
+      if (running(detail)) this.watch(thread.id);
     });
+  }
+
+  /** Polls a turn this page didn't start until it ends, then shows how it ended. */
+  private watch(threadId: string): void {
+    this.watching = timer(POLL_MS, POLL_MS)
+      .pipe(
+        switchMap(() => this.threadsApi.get(threadId)),
+        filter((detail) => !running(detail)),
+        take(1),
+      )
+      .subscribe((detail) => {
+        if (this.threadId() !== threadId) return;
+        this.messages.set(this.fromDetail(detail));
+        this.display.refresh();
+      });
   }
 
   loadThreads(): void {
@@ -139,18 +192,25 @@ export class AgentStore {
     return detail.turns.flatMap((turn) => {
       const items = detail.items.filter((i) => i.turn_id === turn.id).map((i) => i.item);
       const userItem = items.find((i) => i['role'] === 'user');
-      const answered = new Set(
-        items.filter((i) => i['type'] === 'function_call_output').map((i) => i['call_id']),
+      const outputs = new Map(
+        items
+          .filter((i) => i['type'] === 'function_call_output')
+          .map((i) => [i['call_id'], String(i['output'])]),
       );
       const parts: AgentPart[] = [];
       for (const item of items) {
-        if (item['type'] === 'function_call') {
+        if (item['type'] === 'function_call' && item['name'] === SECRET_TOOL) {
+          const part = secretPart(item, outputs.get(item['call_id']), detail.secret_request);
+          if (part) parts.push(part);
+        } else if (item['type'] === 'web_search_call') {
+          parts.push({ kind: 'tool', callId: String(item['id']), name: 'web_search', state: 'done' });
+        } else if (item['type'] === 'function_call') {
           const callId = String(item['call_id']);
           parts.push({
             kind: 'tool',
             callId,
             name: String(item['name']),
-            state: answered.has(callId) ? 'done' : 'failed',
+            state: outputs.has(callId) ? 'done' : turn.status === 'running' ? 'running' : 'failed',
           });
         } else if (item['role'] === 'assistant') {
           const text = messageText(item['content']);
@@ -169,7 +229,13 @@ export class AgentStore {
         role: 'agent',
         parts,
         state:
-          turn.status === 'failed' ? 'failed' : turn.status === 'cancelled' ? 'stopped' : 'done',
+          turn.status === 'failed'
+            ? 'failed'
+            : turn.status === 'cancelled'
+              ? 'stopped'
+              : turn.status === 'running'
+                ? 'streaming'
+                : 'done',
         error: turn.status === 'failed' ? (turn.error ?? undefined) : undefined,
         turnId: turn.id,
         changes: turn.changes,
@@ -204,6 +270,12 @@ export class AgentStore {
               : p,
           ),
         }));
+      case 'secret_request':
+        return this.patch(id, (m) => ({
+          parts: [...m.parts, { kind: 'secret', request: event.request, state: 'pending' }],
+        }));
+      case 'secret_request_closed':
+        return this.patchSecret(id, event.id, { state: event.result });
       case 'turn_finished':
         if (event.changes.length) this.display.refresh();
         return this.patch(id, () => ({
@@ -219,9 +291,63 @@ export class AgentStore {
     }
   }
 
+  private patchSecret(
+    id: number,
+    requestId: string,
+    change: { state: SecretState; error?: string },
+  ): void {
+    this.patch(id, (m) => ({
+      parts: m.parts.map((p) =>
+        p.kind === 'secret' && p.request.id === requestId ? { ...p, ...change } : p,
+      ),
+    }));
+  }
+
   private patch(id: number, change: (m: AgentMessage) => Partial<AgentMessage>): void {
     this.messages.update((list) => list.map((m) => (m.id === id ? { ...m, ...change(m) } : m)));
   }
+}
+
+function running(detail: ThreadDetail): boolean {
+  return detail.turns.at(-1)?.status === 'running';
+}
+
+/** A key request from history: still waiting, or how it ended. */
+function secretPart(
+  call: Record<string, unknown>,
+  output: string | undefined,
+  pending: SecretRequest | null,
+): AgentPart | null {
+  if (output === undefined) {
+    return pending ? { kind: 'secret', request: pending, state: 'pending' } : null;
+  }
+  let result: unknown;
+  try {
+    result = JSON.parse(output)?.result;
+  } catch {
+    return null;
+  }
+  if (result !== 'saved' && result !== 'approved' && result !== 'cancelled' && result !== 'timed_out') {
+    return null;
+  }
+  let args: Partial<SecretRequest> = {};
+  try {
+    args = JSON.parse(String(call['arguments']));
+  } catch {
+    // Shown with what is known.
+  }
+  const request: SecretRequest = {
+    id: String(call['call_id']),
+    connection_id: '',
+    service: args.service ?? 'Key',
+    secret_name: args.secret_name ?? '',
+    hosts: args.hosts ?? [],
+    instructions: '',
+    signup_url: null,
+    has_value: false,
+    replacing: false,
+  };
+  return { kind: 'secret', request, state: result };
 }
 
 /** A message item's content: a string, or parts with text. */
