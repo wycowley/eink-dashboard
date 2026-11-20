@@ -1,4 +1,4 @@
-import httpx
+import httpx2
 import pytest
 from pydantic import ValidationError
 
@@ -25,9 +25,9 @@ async def test_weather_run_calls_openweathermap_and_maps_output(monkeypatch):
     async def fake_get(self, url, params=None, **kwargs):
         captured["url"] = url
         captured["params"] = params
-        return httpx.Response(200, json=FAKE_RESPONSE, request=httpx.Request("GET", url))
+        return httpx2.Response(200, json=FAKE_RESPONSE, request=httpx2.Request("GET", url))
 
-    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    monkeypatch.setattr(httpx2.AsyncClient, "get", fake_get)
 
     output = await WeatherTool().run({"location": "London,GB"}, {"weather_api_key": "secret"})
 
@@ -52,9 +52,9 @@ async def test_weather_rejects_bad_units():
 
 async def test_weather_raises_on_http_error(monkeypatch):
     async def fake_get(self, url, params=None, **kwargs):
-        return httpx.Response(401, json={"message": "Invalid API key"}, request=httpx.Request("GET", url))
+        return httpx2.Response(401, json={"message": "Invalid API key"}, request=httpx2.Request("GET", url))
 
-    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    monkeypatch.setattr(httpx2.AsyncClient, "get", fake_get)
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(httpx2.HTTPStatusError):
         await WeatherTool().run({"location": "London"}, {"weather_api_key": "bad"})

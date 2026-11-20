@@ -23,6 +23,8 @@ class Thread(ThreadCreate, Stored):
 
 class TurnCreate(Model):
     message: str = Field(min_length=1)
+    # The web app's address, e.g. "http://eink.local". Sign-ins come back to it.
+    origin: str | None = Field(default=None, pattern=r"^https?://[^/?#@\s]+$")
 
 
 class Turn(Model):

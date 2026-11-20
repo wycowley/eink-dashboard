@@ -72,6 +72,8 @@ svg {
   gap: 16px;
 }
 .approve {
+  display: inline-block;
+  text-decoration: none;
   padding: 8px 18px;
   border: none;
   border-radius: 999px;

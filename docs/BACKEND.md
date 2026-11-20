@@ -81,14 +81,14 @@ Callers (automations, the "test this tool" endpoint, agents) go through the regi
 |---|---|---|
 | `builtin` | Python in `tools/builtin/`, in source control | weather, Google Calendar, Gmail, `llm_transform` |
 | `http` | Declarative definition in SQLite, run by `tools/http.py` | an API the user describes to the agent |
-| `mcp` | Remote MCP server config in SQLite, tool list cached there, called by `tools/mcp.py` | Notion, GitHub |
+| `mcp` | A remote MCP server's tools, saved when it is connected; the server is the tool's `mcp` connection. Called by `tools/mcp.py` | Notion, GitHub |
 | `code` (future) | User- or LLM-written Python in SQLite, run by `tools/sandbox/` | a custom scraper |
 
 ```
 app/tools/
   base.py          # Tool interface + registry
   http.py          # executor for declarative HTTP tools: placeholders, host binding, response_path
-  mcp.py           # generic remote MCP client: list_tools → cache, call_tool
+  mcp.py           # generic remote MCP client on the MCP SDK: list_tools, call_tool
   builtin/
     weather.py
     google_calendar.py

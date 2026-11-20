@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { UserRequest } from '../../../core/models';
 import { AgentPart, AgentStore, RequestState, SECRET_TOOL } from './agent-store';
 import { ApprovalCard } from './approval-card';
+import { SignInCard } from './sign-in-card';
 import { MarkdownPipe } from './markdown';
 import { SecretCard } from './secret-card';
 import { NgTemplateOutlet } from '@angular/common';
@@ -14,12 +15,13 @@ const TOOL_LABELS: Record<string, string> = {
   web_search: 'Searched the web',
   try_http_request: 'Tried the connection',
   list_integrations: 'Checked your connections',
+  connect_mcp_server: 'Connected the service',
 };
 
 /** The conversation, streamed straight onto the page. The prompt belongs to Home. */
 @Component({
   selector: 'app-agent-panel',
-  imports: [ApprovalCard, MarkdownPipe, NgTemplateOutlet, SecretCard],
+  imports: [ApprovalCard, MarkdownPipe, NgTemplateOutlet, SecretCard, SignInCard],
   templateUrl: './agent-panel.html',
   styleUrl: './agent-panel.css',
 })
@@ -53,6 +55,12 @@ export class AgentPanel {
       if (state === 'approved') return `Approved: ${what}`;
       if (state === 'declined') return `Declined: ${what}`;
       return `No answer: ${what}`;
+    }
+    if (request.kind === 'sign_in') {
+      if (state === 'approved') return `Signed in to ${request.service}`;
+      if (state === 'declined') return `${request.service} sign-in was refused`;
+      if (state === 'cancelled') return `Skipped signing in to ${request.service}`;
+      return `${request.service} sign-in expired`;
     }
     switch (state) {
       case 'saved':

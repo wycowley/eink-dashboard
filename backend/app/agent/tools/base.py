@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.auth.callbacks import OAuthCallbacks
 from app.db.database import Database
 from app.models import RequestResult, UserRequest
 from app.models.common import Model
@@ -35,6 +36,11 @@ class ToolContext:
     journal: Journal | None = None
     # Shows the user a card in the chat and waits for the answer. None outside a chat turn.
     ask_user: Callable[[UserRequest], Awaitable[RequestResult]] | None = None
+    # For sign-ins: where the relay is, the web app's address (where the relay sends the
+    # browser back), and the sign-ins waiting for it.
+    relay_url: str | None = None
+    origin: str | None = None
+    oauth_callbacks: OAuthCallbacks | None = None
 
 
 @dataclass(frozen=True)

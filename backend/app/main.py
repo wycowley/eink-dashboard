@@ -1,4 +1,4 @@
-"""FastAPI app. Register `/api` and `/render` routers before the SPA catch-all."""
+"""FastAPI app. Register `/api`, `/render` and `/oauth` routers before the SPA catch-all."""
 
 import asyncio
 import contextlib
@@ -15,6 +15,7 @@ from app.api import (
     errors,
     health,
     namespaces,
+    oauth,
     render,
     screens,
     state,
@@ -24,6 +25,7 @@ from app.api import (
     widgets,
 )
 from app.agent.turns import TurnManager
+from app.auth.callbacks import OAuthCallbacks
 from app.config import Settings, get_settings
 from app.db import threads as thread_repo
 from app.db.database import Database
@@ -47,7 +49,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.selector = Selector(app.state.db)
         app.state.runner = Runner(app.state.db, timeout=settings.automation_timeout_seconds)
         await thread_repo.fail_running_turns(app.state.db, "interrupted by a restart")
-        app.state.turns = TurnManager(app.state.db, settings, app.state.runner)
+        app.state.oauth_callbacks = OAuthCallbacks()
+        app.state.turns = TurnManager(
+            app.state.db, settings, app.state.runner, app.state.oauth_callbacks
+        )
         llm_usage.configure(app.state.db, settings.llm_prices)
         scheduler = None
         if settings.scheduler_enabled:
@@ -83,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         app.include_router(module.router, prefix="/api")
     app.include_router(render.router)
+    app.include_router(oauth.router)
     # TODO: mount the built Angular app
     # (frontend/dist) last.
     return app

@@ -5,15 +5,17 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
+import httpx2
 
+from app.auth import mcp as mcp_auth
 from app.db import automations, connections, secrets, state, tools
 from app.db.database import Database
 from app.llm.usage import Caller, calling_as
-from app.models import Automation, Connection, HttpToolConfig, Tool
+from app.models import Automation, Connection, HttpToolConfig, McpToolConfig, Tool
 from app.models.automation import RunStatus, state_ref
 from app.tools import base  # importing registers the builtins
 from app.tools import http
+from app.tools import mcp as mcp_client
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +31,7 @@ def source_for(automation_id: str) -> str:
 
 
 async def _connection(db: Database, tool: Tool) -> Connection | None:
-    if not tool.secrets:
+    if not tool.secrets and tool.kind != "mcp":
         return None
     if not tool.connection_id:
         raise ToolError(
@@ -77,13 +79,38 @@ def _scrub_value(value: Any, values: dict[str, str]) -> Any:
 def _status_code(exc: Exception) -> int | None:
     if isinstance(exc, http.HttpToolError):
         return exc.status
-    if isinstance(exc, httpx.HTTPStatusError):
+    if isinstance(exc, httpx2.HTTPStatusError):
         return exc.response.status_code
     return None
 
 
+async def _run_mcp(
+    db: Database, tool: Tool, inputs: dict[str, Any], connection: Connection | None
+) -> Any:
+    if connection is None or not connection.url:
+        raise ToolError(f"tool {tool.name!r} isn't linked to an MCP server")
+    config = McpToolConfig.model_validate(tool.config)
+    auth = await mcp_auth.provider(db, connection.id, connection.url)
+    try:
+        return await mcp_client.call_tool(connection.url, auth, config.remote_name, inputs)
+    except BaseException as exc:
+        inner = mcp_client.unwrap(exc)
+        if isinstance(inner, mcp_auth.SignInNeeded):
+            await connections.set_status(db, connection.id, "needs_reauth", error="needs a new sign-in")
+            raise ToolError(
+                f"{connection.display_name} needs you to sign in again. Reconnect it on the Connections page."
+            ) from None
+        if inner is not exc and isinstance(inner, Exception):
+            raise inner from None
+        raise
+
+
 async def _run_tool(
-    tool: Tool, inputs: dict[str, Any], secret_values: dict[str, str], connection: Connection | None
+    db: Database,
+    tool: Tool,
+    inputs: dict[str, Any],
+    secret_values: dict[str, str],
+    connection: Connection | None,
 ) -> Any:
     if tool.kind == "http":
         return await http.run(
@@ -98,7 +125,9 @@ async def _run_tool(
         if impl is None:
             raise ToolError(f"builtin tool {tool.name!r} has a db row but no registered code")
         return await impl.run(inputs, secret_values)
-    # TODO: mcp/code executors.
+    if tool.kind == "mcp":
+        return await _run_mcp(db, tool, inputs, connection)
+    # TODO: code executor.
     raise ToolError(f"running {tool.kind} tools isn't implemented yet")
 
 
@@ -110,7 +139,7 @@ async def call_tool(db: Database, tool_name: str, inputs: dict[str, Any]) -> Any
     connection = await _connection(db, tool)
     secret_values = await _load_secrets(db, tool, connection)
     try:
-        result = await _run_tool(tool, inputs, secret_values, connection)
+        result = await _run_tool(db, tool, inputs, secret_values, connection)
     except ToolError:
         raise
     except Exception as exc:
@@ -122,7 +151,7 @@ async def call_tool(db: Database, tool_name: str, inputs: dict[str, Any]) -> Any
                     db, connection.id, "needs_reauth", error=f"rejected the key (HTTP {code})"
                 )
                 message += f" ({connection.display_name} rejected the key; replace it on the Connections page)"
-            elif (code is not None and code >= 500) or isinstance(exc, httpx.TransportError):
+            elif (code is not None and code >= 500) or isinstance(exc, httpx2.TransportError):
                 await connections.set_status(db, connection.id, "error", error=message[:300])
         raise ToolError(message) from None
     if connection is not None:

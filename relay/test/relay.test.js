@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildForwardUrl, isAllowedHost, parseReturnTo, returnToFromState } from "../public/relay.js";
+import { buildForwardUrl, describe, isAllowedHost, parseReturnTo, returnToFromState } from "../public/relay.js";
 
 const RELAY = "https://relay.example.web.app/";
 const PI = "http://eink.local/oauth/callback";
@@ -90,4 +90,24 @@ test("refuses to forward to a bad target", () => {
     assert.equal(buildForwardUrl(relayUrl({ code: "c", state: state({ r: "https://evil.com/oauth/callback" }) })), null);
     assert.equal(buildForwardUrl(relayUrl({ code: "c", state: "opaque" })), null);
     assert.equal(buildForwardUrl(RELAY), null);
+});
+
+test("a code appended to a redirect_uri that already had a query", () => {
+    // Providers that build `redirect_uri + "?code=…&state=…"`.
+    const href = `${RELAY}?return_to=${encodeURIComponent(PI)}?code=c1&state=s1`;
+    const out = new URL(buildForwardUrl(href));
+    assert.equal(out.origin + out.pathname, PI);
+    assert.equal(out.searchParams.get("code"), "c1");
+    assert.equal(out.searchParams.get("state"), "s1");
+    // Still refused when the base isn't a Pi callback.
+    assert.equal(buildForwardUrl(`${RELAY}?return_to=${encodeURIComponent("https://evil.com/oauth/callback")}?code=c1`), null);
+    assert.equal(buildForwardUrl(`${RELAY}?return_to=${encodeURIComponent("http://eink.local/admin")}?code=c1`), null);
+});
+
+test("describe names what arrived, never values", () => {
+    const appended = describe(`${RELAY}?return_to=${encodeURIComponent("https://evil.com/oauth/callback")}?code=SECRET&state=s1`);
+    assert.equal(appended, "Received: return_to, state. Return address: https://evil.com/oauth/callback (with code appended).");
+    assert.ok(!appended.includes("SECRET"));
+    assert.equal(describe(relayUrl({ code: "SECRET", state: "opaque" })), "Received: code, state. Return address: missing.");
+    assert.equal(describe(RELAY), "Received: nothing. Return address: missing.");
 });

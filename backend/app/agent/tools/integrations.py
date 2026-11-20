@@ -19,6 +19,7 @@ from app.services.tools import ToolPatch
 from app.tools.http import infer_schema, pick
 
 from .base import AgentTool, ToolContext
+from .mcp import CONNECT_MCP_SERVER
 from .read import NoInput
 from .undo import UNDO_CHANGES
 
@@ -130,7 +131,7 @@ async def _list_integrations(ctx: ToolContext, data: NoInput) -> dict[str, Any]:
                 mode="json",
                 include={
                     "id", "provider", "display_name", "type", "status", "last_error",
-                    "last_ok_at", "secret_names", "allowed_hosts",
+                    "last_ok_at", "secret_names", "allowed_hosts", "url",
                 },
             )
             for c in all_connections
@@ -322,5 +323,6 @@ INTEGRATION_TOOLS = [
         input_model=TestToolInput,
         handler=_test_tool,
     ),
+    CONNECT_MCP_SERVER,
     UNDO_CHANGES,
 ]

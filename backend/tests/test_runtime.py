@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-import httpx
+import httpx2
 from fastapi.testclient import TestClient
 
 from app.config import Settings
@@ -23,10 +23,10 @@ def _fake_openweather(monkeypatch, status=200, body=FAKE_RESPONSE):
 
     async def fake_get(self, url, params=None, **kwargs):
         calls.append(params)
-        # Like httpx, include the URL (and api key) in the error.
-        return httpx.Response(status, json=body, request=httpx.Request("GET", url, params=params))
+        # Like httpx2, include the URL (and api key) in the error.
+        return httpx2.Response(status, json=body, request=httpx2.Request("GET", url, params=params))
 
-    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    monkeypatch.setattr(httpx2.AsyncClient, "get", fake_get)
     return calls
 
 
@@ -94,7 +94,7 @@ async def test_timeout(db, monkeypatch):
     async def slow_get(self, url, params=None, **kwargs):
         await asyncio.sleep(5)
 
-    monkeypatch.setattr(httpx.AsyncClient, "get", slow_get)
+    monkeypatch.setattr(httpx2.AsyncClient, "get", slow_get)
     await _link_weather_key(db)
     a = await automations.create(db, _weather_automation())
     assert (await run_automation(db, a, timeout=0.05)).status == "timeout"

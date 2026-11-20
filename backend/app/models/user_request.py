@@ -7,7 +7,8 @@ from pydantic import Field
 from .common import Model
 
 # What the model gets back. Secrets: "saved" or "approved" (hosts only). Approvals:
-# "approved" or "declined".
+# "approved" or "declined". Sign-ins: "approved" (signed in) or "declined" (refused on
+# the provider's site).
 RequestResult = Literal["saved", "approved", "declined", "cancelled", "timed_out"]
 
 
@@ -51,7 +52,20 @@ class ApprovalRequest(Model):
     approve_label: str = "Approve"
 
 
-UserRequest = Annotated[SecretRequest | ApprovalRequest, Field(discriminator="kind")]
+class SignInRequest(Model):
+    """The user signs in on the provider's own site. The relay brings the browser back
+    to `/oauth/callback`, which closes the card."""
+
+    kind: Literal["sign_in"] = "sign_in"
+    # The OAuth `state` of this sign-in.
+    id: str
+    service: str
+    url: str
+
+
+UserRequest = Annotated[
+    SecretRequest | ApprovalRequest | SignInRequest, Field(discriminator="kind")
+]
 
 
 class RequestAnswer(Model):

@@ -1,7 +1,7 @@
 import asyncio
 import json
 
-import httpx
+import httpx2
 import pytest
 
 from app.agent import turns as agent_turns
@@ -29,17 +29,17 @@ def server(monkeypatch):
     """Fake HTTP server: set `server.reply`; requests land in `server.requests`."""
 
     class Server:
-        requests: list[httpx.Request] = []
-        reply = httpx.Response(200, json={"ok": True})
+        requests: list[httpx2.Request] = []
+        reply = httpx2.Response(200, json={"ok": True})
 
-    real = httpx.AsyncClient
+    real = httpx2.AsyncClient
 
     def handler(request):
         Server.requests.append(request)
         return Server.reply
 
     monkeypatch.setattr(
-        httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+        httpx2, "AsyncClient", lambda **kw: real(transport=httpx2.MockTransport(handler), **kw)
     )
     Server.requests = []
     return Server
@@ -109,7 +109,7 @@ async def test_secrets_only_go_to_allowed_hosts(server):
 
 
 async def test_redirects_are_not_followed(server):
-    server.reply = httpx.Response(302, headers={"location": "https://other.test/"})
+    server.reply = httpx2.Response(302, headers={"location": "https://other.test/"})
     with pytest.raises(http.HttpToolError, match="other.test"):
         await http.send(HttpToolConfig(url="https://a.test/"), {}, {}, allowed_hosts=None)
 
@@ -136,7 +136,7 @@ async def test_http_tool_runs_with_defaults_and_marks_the_connection_ok(db, serv
     conn, ns = await _metro(db)
     await connections.set_status(db, conn.id, "error", error="earlier")
     await tool_service.create(db, _trains_tool(ns, conn))
-    server.reply = httpx.Response(200, json={"Trains": [{"Min": "3", "echo": KEY}]})
+    server.reply = httpx2.Response(200, json={"Trains": [{"Min": "3", "echo": KEY}]})
 
     out = await executor.call_tool(db, "metro_next_trains", {})
 
@@ -150,7 +150,7 @@ async def test_http_tool_runs_with_defaults_and_marks_the_connection_ok(db, serv
 async def test_rejected_key_marks_the_connection_and_is_scrubbed(db, server):
     conn, ns = await _metro(db)
     await tool_service.create(db, _trains_tool(ns, conn))
-    server.reply = httpx.Response(401, text=f"bad key {KEY}")
+    server.reply = httpx2.Response(401, text=f"bad key {KEY}")
 
     with pytest.raises(executor.ToolError) as err:
         await executor.call_tool(db, "metro_next_trains", {})
@@ -233,7 +233,7 @@ async def _manager_turn(db, llm, answer):
 
 
 async def test_agent_connects_an_api_key_service(db, server):
-    server.reply = httpx.Response(200, json={"Trains": [{"Min": "4", "Line": "RD"}]})
+    server.reply = httpx2.Response(200, json={"Trains": [{"Min": "4", "Line": "RD"}]})
     # Made ahead so the script knows its id; request_api_key reuses it.
     conn = await connections.create(
         db, ConnectionCreate(type="api_key", provider="metro", display_name="Metro")
@@ -387,7 +387,7 @@ def test_user_request_api(tmp_path):
 
 async def test_a_rejected_trial_asks_to_replace_the_key(db, server):
     conn, _ = await _metro(db)
-    server.reply = httpx.Response(401, json={"message": "Access denied"})
+    server.reply = httpx2.Response(401, json={"message": "Access denied"})
     response = await executor.try_http(
         db,
         HttpToolConfig(url="https://api.metro.test/x", headers={"api_key": "{secret:metro_api_key}"}),

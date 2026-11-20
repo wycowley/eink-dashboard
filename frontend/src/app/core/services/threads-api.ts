@@ -19,9 +19,12 @@ export class ThreadsApi {
     return this.api.post<Thread>('/threads', {});
   }
 
-  /** Sends a message; emits the turn's events until it ends. */
+  /** Sends a message; emits the turn's events until it ends. Sign-ins come back to this page's address. */
   turn(threadId: string, message: string) {
-    return this.api.stream<AgentEvent>(`/threads/${threadId}/turns`, { message });
+    return this.api.stream<AgentEvent>(`/threads/${threadId}/turns`, {
+      message,
+      origin: window.location.origin,
+    });
   }
 
   stop(threadId: string) {

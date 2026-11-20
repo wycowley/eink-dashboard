@@ -43,6 +43,8 @@ class Settings(BaseSettings):
 
     # Model calls per agent turn before it must wrap up.
     agent_max_steps: int = 15
+    # The OAuth relay page, every provider's redirect_uri. See relay/.
+    oauth_relay_url: str = "https://eink-4a12c.web.app/"
     # How long a turn waits for the user to answer a card in the chat.
     user_request_timeout_seconds: float = 900.0
     # Context size at which the web app suggests starting a new thread.

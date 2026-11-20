@@ -43,10 +43,10 @@ Generated artifacts (tools, automations, screens) are data stored in SQLite, not
 
 ## Secrets
 
-Users enter their own API keys in the web app. Secrets are stored separately from tool definitions and injected at execution time. Never inline secrets into generated tool definitions, state, or LLM prompts. OAuth goes through a static relay page on Firebase Hosting (`relay/`) with PKCE. Only remote MCP servers are supported. Details: [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
+Users enter their own API keys in the web app. Secrets are stored separately from tool definitions and injected at execution time. Never inline secrets into generated tool definitions, state, or LLM prompts. OAuth goes through a static relay page on Firebase Hosting (`relay/`) with PKCE. Only remote MCP servers are supported, through the MCP Python SDK. Details: [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
 ## Stretch goals (don't build unless asked)
 
-MCP server integration, generic OAuth for arbitrary providers, and user/LLM-authored custom code tools with sandboxing and verification. Keep the tool interface ready for code tools, though.
+Generic OAuth for arbitrary providers, and user/LLM-authored custom code tools with sandboxing and verification. Keep the tool interface ready for code tools, though.
 
 Google OAuth is **not** a stretch goal. The Gmail and Calendar builtins need it.

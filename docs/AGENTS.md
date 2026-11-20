@@ -1,6 +1,6 @@
 # Agents
 
-Design for the conversational agent. Status: **steps 1 to 5 and the API-key part of step 7 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, read-only tools, calling the user's tools, the services layer, the change journal and undo, skill loading, and the `automations`, `layout` and `integrations` skills). OAuth, MCP and `show_on_display` are not.
+Design for the conversational agent. Status: **steps 1 to 5 and the API-key and MCP parts of step 7 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, read-only tools, calling the user's tools, the services layer, the change journal and undo, skill loading, and the `automations`, `layout` and `integrations` skills). OAuth for plain APIs and `show_on_display` are not.
 
 ## Summary
 
@@ -62,14 +62,15 @@ An agent tool can pause the turn to show a card in the chat with `ctx.ask_user(r
 | Kind       | Card                                                    | Results                             | Used by                               |
 | ---------- | ------------------------------------------------------- | ----------------------------------- | ------------------------------------- |
 | `secret`   | secure key input, the hosts it may be sent to           | `saved`, `approved` (hosts only)    | `request_api_key`                     |
-| `approval` | title, summary, detail rows, optional warning; Approve / Decline | `approved`, `declined`     | `connect_mcp_server` (planned), tools with side effects (planned) |
+| `approval` | title, summary, detail rows, optional warning; Approve / Decline | `approved`, `declined`     | `connect_mcp_server`, tools with side effects (planned) |
+| `sign_in`  | opens the provider's page in a new tab; closed by `/oauth/callback` | `approved` (signed in), `declined` (refused on the provider's site) | `connect_mcp_server` |
 
 Every kind can also end `cancelled` (a skipped key) or `timed_out`.
 
 - The stream sends `user_request` and `user_request_closed`. `GET /threads/{id}` returns the waiting card as `pending_request`, so a reloaded page shows it again.
 - The web app answers with `POST /threads/{id}/requests/{request_id}` (a secret's `value`, nothing for an approval) or `/cancel`.
 - The backend fills an approval card from what it checked itself, never from the model's own words, so a prompt-injected agent can't describe one thing and do another.
-- Planned: a `sign_in` kind that shows an OAuth link and closes when the relay's callback reaches the Pi.
+- A `sign_in` card's id is the sign-in's OAuth `state`. The web app can only cancel it; the relay's callback closes it.
 
 ### Builder tools: wrappers over the services layer
 
@@ -122,7 +123,7 @@ A skill holds everything about its subject, reads and edits, so the tools sent o
 
 | Skill          | Guide covers                                                                            | Tools cover                                                  |
 | -------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `integrations` | Researching an API, HTTP tool definition, namespaces, secret naming, failures (OAuth and MCP later) | `list_integrations`, `get_tool`, `request_api_key`, `try_http_request`, create/update/delete tool, `test_tool`, `undo_changes`, hosted `web_search` |
+| `integrations` | Researching an API, HTTP tool definition, namespaces, secret naming, failures, MCP servers (OAuth later) | `list_integrations`, `get_tool`, `request_api_key`, `connect_mcp_server`, `try_http_request`, create/update/delete tool, `test_tool`, `undo_changes`, hosted `web_search` |
 | `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | list, get, create, update, delete, run now, `undo_changes` |
 | `layout`       | 800×480 four-gray design rules, template rules, grid, conditions                        | screens, widgets, placements, `view_screen`, `undo_changes` |
 
@@ -261,7 +262,7 @@ A skill can carry provider-hosted tools (`Skill.hosted_tools`); `integrations` a
 4. Skill loading and the `automations` skill. **Done.** It can only use tools that exist (weather, `llm_transform`) until step 7.
 5. `layout` skill and `view_screen`. **Done.** Not yet tried against the live model. A built-in icon set is still to add.
 6. `show_on_display` and the takeover screen.
-7. `integrations` skill. **API keys done** (HTTP executor, host binding, key card in chat, Connections panel). Next: the OAuth relay, then MCP, then generic OAuth.
+7. `integrations` skill. **API keys done** (HTTP executor, host binding, key card in chat, Connections panel). **MCP done** (approval and sign-in cards, the relay, `connect_mcp_server`, the `mcp` executor). Next: Google OAuth, then generic OAuth.
 
 ## Not now
 

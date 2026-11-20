@@ -1,0 +1,21 @@
+<p class="approval-title">Sign in to {{ request().service }}</p>
+<p class="approval-summary">
+  @if (opened()) {
+    Finish signing in on the page that opened. This updates once you're done.
+  } @else {
+    It opens in a new tab. Your password goes only to {{ request().service }}, never to your dashboard.
+  }
+</p>
+@if (error()) {
+  <p class="error">{{ error() }}</p>
+}
+<div class="approval-actions">
+  <a
+    class="approve"
+    [href]="request().url"
+    target="_blank"
+    rel="noopener noreferrer"
+    (click)="opened.set(true)"
+  >{{ opened() ? 'Open again' : 'Sign in' }}</a>
+  <button type="button" class="link" [disabled]="sending()" (click)="cancel.emit()">Not now</button>
+</div>

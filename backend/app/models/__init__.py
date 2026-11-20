@@ -20,13 +20,14 @@ from .placement import Placement, PlacementCreate, PlacementUpdate
 from .screen import Screen, ScreenCreate, ScreenOrder, ScreenRules, ScreenUpdate
 from .state import StateCondition, StateEntry
 from .thread import Thread, ThreadCreate, ThreadDetail, ThreadItem, Turn, TurnCreate, TurnStatus
-from .tool import BuiltinToolConfig, HttpToolConfig, Tool, ToolCreate, ToolKind
+from .tool import BuiltinToolConfig, HttpToolConfig, McpToolConfig, Tool, ToolCreate, ToolKind
 from .user_request import (
     ApprovalDetail,
     ApprovalRequest,
     RequestAnswer,
     RequestResult,
     SecretRequest,
+    SignInRequest,
     UserRequest,
 )
 from .usage import AutomationUsage, DayUsage, UsageSummary, UsageTotals
@@ -52,6 +53,7 @@ __all__ = [
     "DisplayScreen",
     "DisplayStatus",
     "HttpToolConfig",
+    "McpToolConfig",
     "IntervalSchedule",
     "ManualSchedule",
     "Namespace",
@@ -68,6 +70,7 @@ __all__ = [
     "ScreenRules",
     "ScreenUpdate",
     "SecretRequest",
+    "SignInRequest",
     "SkippedChange",
     "StateCondition",
     "StateEntry",

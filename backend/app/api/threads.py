@@ -91,7 +91,7 @@ async def create_turn(db: DB, turns: Turns, thread_id: str, data: TurnCreate) ->
     keeps running if the client disconnects."""
     found(await threads.get(db, thread_id), "thread", thread_id)
     try:
-        events = await turns.start(thread_id, data.message)
+        events = await turns.start(thread_id, data.message, data.origin)
     except TurnInProgress:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "this thread already has a turn in progress"

@@ -29,8 +29,12 @@ class HttpToolConfig(Model):
 
 
 class McpToolConfig(Model):
-    server_id: str
+    """The server is the tool's `mcp` connection."""
+
+    # The tool's name on the server.
     remote_name: str
+    # The server says the tool only reads (its `readOnlyHint`).
+    read_only: bool = False
 
 
 class CodeToolConfig(Model):

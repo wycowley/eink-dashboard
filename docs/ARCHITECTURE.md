@@ -111,7 +111,6 @@ Gaps to close soon, before the stretch goals.
 
 ## Stretch goals
 
-- MCP server integration
 - Generic OAuth integrations for arbitrary providers. Google OAuth is in scope for the Gmail and Calendar builtins.
 - Custom code tools with sandboxing and automated verification
 
@@ -126,3 +125,4 @@ Gaps to close soon, before the stretch goals.
 - **2026-11-09:** One agent with loadable skills replaces the separate layout and integration agents. Its builder tools and the API routes are thin wrappers over a shared operations layer (`ops/`). Agent changes are journaled and undoable per turn; threads and LLM usage are stored in SQLite. See [AGENTS.md](AGENTS.md).
 - **2026-11-11:** The shared layer is named `services/` (was `ops/`). Tools, namespaces and connections move into it with the `integrations` skill.
 - **2026-11-19:** The OAuth relay moves from GitHub Pages to Firebase Hosting, so the repo can stay private. MCP clients carry the Pi's callback in their registered `redirect_uri`; our own OAuth apps carry it in `state`. See [AUTHENTICATION.md](AUTHENTICATION.md#oauth-relay).
+- **2026-11-19:** MCP uses the official MCP Python SDK (pinned), whose OAuth client runs sign-in through the relay with an `ask_user` sign-in card. The backend moved from `httpx` to `httpx2` (the SDK, `openai` and starlette's test client already used it), so there is one HTTP library.

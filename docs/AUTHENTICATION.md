@@ -99,6 +99,8 @@ Rules:
 
 - **The relay never exchanges codes or sees tokens.** It only forwards the browser, with `code`, `state`, `iss` and `error*` and nothing else.
 - **No open redirect.** `return_to` must be `http(s)://<host>[:port]/oauth/callback` exactly (no query, fragment or credentials), where the host is `*.local`, `10.*`, `172.16–31.*`, `192.168.*`, or loopback for development. Anything else shows an error page and the code is dropped.
+- **Providers that append** `?code=…&state=…` to a `redirect_uri` that already has a query put the first parameter inside `return_to`. The relay splits it back out; the address itself must still pass the check above.
+- **A refused link** shows which parameter names arrived and where `return_to` pointed, never their values, so a provider's quirks can be diagnosed.
 - **Use `location.replace`** so the code doesn't stay in browser history.
 - **Only navigate to the Pi, never `fetch` it or frame it.** Chrome's Local Network Access prompt covers fetches, subresources and iframes from public sites, but not top-level navigation. Confirm this in current Chrome once the relay is deployed.
 - **Verify `state`** on the Pi to block forged callbacks.
@@ -127,34 +129,34 @@ PKCE support per provider is from memory. Verify it in each provider's docs befo
 
 ## Remote MCP servers
 
-Only remote (Streamable HTTP) servers are supported. No local stdio servers run on the Pi.
+Only remote (Streamable HTTP) servers are supported. No local stdio servers run on the Pi. **Built:** connecting, sign-in through the relay, saving tools, calling them from chats and automations, and token refresh. Not yet: the Connections page Reconnect for MCP, health checks, and periodic tool-list refresh.
 
-A remote MCP server is used like a web API, not a live connection.
+A remote MCP server is used like a web API, not a live connection. Each call opens a connection, initializes, and calls (`tools/mcp.py`, on the official MCP Python SDK, pinned).
 
-- **Connecting:** `initialize` → `list_tools`. Store the tool list in SQLite, so agents and tool search never need a live connection.
-- **Calling a tool:** initialize again if needed, then `call_tool`. If an old session has expired, re-initialize.
-- **Refreshing the tool list:** periodically, or when the user asks.
+**Adding a server needs no new code.** One generic client handles every server:
 
-**Adding a server needs no new code.** One generic client handles every server, and each server is a database row (name, URL, auth details). The flow:
+- **The server is an `mcp` connection** with its `url` (`allowed_hosts` is its host). Its tokens (`mcp_tokens`) and client registration (`mcp_client`) are that connection's secrets.
+- **Its tools** go in one namespace named after the server, kind `mcp`, with `config` `{remote_name, read_only}` (`read_only` from the server's `readOnlyHint`, for the planned confirmation step). Tool names are `<namespace>_<remote name>`, or the remote name alone when it already starts with the namespace (`lucid_search`). Schemas and descriptions come from the server.
+- Tools and the namespace are journaled, so undo removes them. The connection isn't (like every connection), so connecting again needs no new approval.
 
-1. User: _"Connect my Notion."_
-2. The agent finds the server URL: from a small curated list shipped with the app, by searching the official MCP Registry, or from a URL the user pastes.
-3. The agent calls the backend's `connect_mcp_server(url)` action. Agents never handle credentials.
-4. **The user approves the server first**, on an approval card in the chat ([Asking the user](AGENTS.md#asking-the-user)), before the Pi contacts it at all, since registering a client creates something on the server's side. The backend fills the card from what it checked itself, never from the model's words: the server's name and host, where the URL came from (curated list, MCP Registry, or pasted, with a "check you trust this" warning for pasted URLs), and that its tools become available to the agent and automations. A declined server isn't asked about again in the same turn.
-5. If the server requires sign-in, the backend follows the MCP auth spec:
-    - discovers the server's sign-in endpoints
-    - registers itself as an OAuth client automatically (Dynamic Client Registration), with the relay as its `redirect_uri`
-    - starts a PKCE sign-in and returns a link for the web app to open
+The flow (`connect_mcp_server` in `agent/tools/mcp.py`, `services/mcp.py`):
 
-    Check whether the MCP Python SDK's OAuth client helper covers this before writing it from scratch.
+1. User: _"Connect my Notion."_ The agent finds the server URL in the service's own docs, or uses one the user pastes. A curated list and MCP Registry search are not built.
+2. The agent calls `connect_mcp_server(url)`. The URL must be `https://` (`http://` only on localhost), with no credentials. Agents never handle credentials.
+3. **The user approves a new server first**, on an approval card ([Asking the user](AGENTS.md#asking-the-user)), before the Pi contacts it at all, since registering a client creates something on the server's side. The card is built from the URL, never from the model's words: "Connect to `host`?", the full URL, what approving does, and a "only connect servers you trust" warning. A server that already has a connection is reconnected without asking.
+4. The Pi lists the server's tools. If the server answers 401, the SDK's OAuth client runs the MCP auth spec: discovery, Dynamic Client Registration with the relay as `redirect_uri` (`https://eink-4a12c.web.app/?return_to=<web app address>/oauth/callback`, from `EINK_OAUTH_RELAY_URL` and the address the web app sends with each message), and a PKCE sign-in.
+5. **Sign-in:** the chat shows a sign-in card with a button that opens the provider's page in a new tab. The turn waits. The provider → relay → the Pi's `/oauth/callback`, which hands the code to the waiting sign-in by `state` and closes the card. The SDK exchanges the code (checking `state` and `iss`) and stores the tokens.
+6. The Pi saves the tools and the agent tells the user what is now connected. Reconnecting the same URL adds, updates and removes tools to match the server, keeping removed ones an automation still uses.
 
-6. The user signs in → relay → Pi. The Pi stores tokens and its client registration as secrets, saves the tool list, and shows the user the new tools.
+Later calls (chats, automations, `test_tool`) run through the executor, which loads the stored tokens. The SDK refreshes an expired access token itself. The SDK only keeps two things in memory, so we store them with the tokens and restore them for each new client: the token's absolute expiry (without it an expired token gets a whole new sign-in instead of a refresh) and the discovered sign-in servers (`mcp_auth_servers`; without them a refresh guesses the token endpoint as `<server>/token`, which 404s on Lucid). If the server still refuses, there is no user to ask: the call fails and the connection becomes `needs_reauth`.
+
+If the user later opens the web app at a different address, the stored registration's `redirect_uri` no longer matches, and the next sign-in registers a new client.
 
 Caveats:
 
-- Not every server supports automatic registration. Fall back to a pasted API key, or a hand-configured entry in the curated list.
-- Some servers may only accept `localhost` redirect URLs. Test the relay against Notion and one or two others early.
-- MCP output (email bodies, page content) is untrusted and may contain prompt injections aimed at the agents.
+- Not every server supports automatic registration, and some only accept `localhost` redirect URLs (Vercel and Canva in our tests). Fall back to an API key if the service has one.
+- A connect without the web app's address (no browser) can't sign in and returns `needs_sign_in`. The SDK may still have registered a client by then.
+- MCP output (email bodies, page content) and tool descriptions are untrusted and may contain prompt injections aimed at the agents.
 
 ## Integrations
 

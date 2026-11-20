@@ -90,6 +90,8 @@ async def check(db: Database, data: ToolCreate) -> None:
             raise InvalidTool(f"connection {data.connection_id} doesn't exist")
     if data.secrets and connection is None:
         raise InvalidTool("a tool with secrets needs a connection_id")
+    if data.kind == "mcp" and (connection is None or connection.type != "mcp" or not connection.url):
+        raise InvalidTool("an mcp tool needs the connection of its MCP server")
     if data.kind != "http":
         return
 

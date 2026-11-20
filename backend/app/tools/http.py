@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-import httpx
+import httpx2
 
 from app.models import HttpToolConfig
 
@@ -174,7 +174,7 @@ async def send(
         else:
             request["json"] = body
 
-    async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
+    async with httpx2.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
         async with client.stream(config.method, url, **request) as response:
             if response.is_redirect:
                 raise HttpToolError(

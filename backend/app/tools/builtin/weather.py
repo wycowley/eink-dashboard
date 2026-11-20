@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-import httpx
+import httpx2
 from pydantic import Field
 
 from app.models.common import Model
@@ -34,7 +34,7 @@ class WeatherTool:
 
     async def run(self, inputs: dict, secrets: dict[str, str]) -> dict:
         data = WeatherInput.model_validate(inputs)
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx2.AsyncClient(timeout=10) as client:
             resp = await client.get(
                 _API_URL,
                 params={"q": data.location, "appid": secrets["weather_api_key"], "units": data.units},

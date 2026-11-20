@@ -44,15 +44,46 @@ export function returnToFromState(state) {
     }
 }
 
+// Some providers append "?code=…&state=…" to a redirect_uri that already has a query, which
+// puts the first parameter inside return_to. Split it back out.
+function splitAppended(raw) {
+    if (typeof raw !== "string") return [raw, new URLSearchParams()];
+    const i = raw.indexOf("?");
+    return i === -1 ? [raw, new URLSearchParams()] : [raw.slice(0, i), new URLSearchParams(raw.slice(i + 1))];
+}
+
 // `?return_to=` on the relay URL wins (per-Pi MCP registrations); otherwise it comes from `state`.
 export function buildForwardUrl(relayHref) {
     const params = new URL(relayHref).searchParams;
-    const raw = params.get("return_to") ?? returnToFromState(params.get("state"));
+    const fromQuery = params.get("return_to");
+    const [raw, appended] = fromQuery !== null ? splitAppended(fromQuery) : [returnToFromState(params.get("state")), new URLSearchParams()];
     const target = parseReturnTo(raw);
     if (!target) return null;
     for (const name of FORWARDED_PARAMS) {
-        const value = params.get(name);
+        const value = params.get(name) ?? appended.get(name);
         if (value !== null) target.searchParams.set(name, value);
     }
     return target.toString();
+}
+
+// For the error page: which parameters arrived and where return_to points. Never their values.
+export function describe(relayHref) {
+    const params = new URL(relayHref).searchParams;
+    const names = [...new Set(params.keys())];
+    const raw = params.get("return_to");
+    let where = "missing";
+    if (raw !== null) {
+        const [base, appended] = splitAppended(raw);
+        try {
+            const url = new URL(base);
+            where = url.origin + url.pathname;
+        } catch {
+            where = "not a URL";
+        }
+        const extra = [...appended.keys()];
+        if (extra.length) where += ` (with ${extra.join(", ")} appended)`;
+    } else if (returnToFromState(params.get("state")) !== null) {
+        where = "in state";
+    }
+    return `Received: ${names.join(", ") || "nothing"}. Return address: ${where}.`;
 }

@@ -52,6 +52,14 @@
                       (save)="store.answerRequest(message, part.request, $event)"
                       (cancel)="store.cancelRequest(message, part.request)"
                     />
+                  } @else if (part.request.kind === 'sign_in') {
+                    <app-sign-in-card
+                      animate.enter="fade-up"
+                      [request]="part.request"
+                      [sending]="part.state === 'sending'"
+                      [error]="part.error"
+                      (cancel)="store.cancelRequest(message, part.request)"
+                    />
                   } @else {
                     <app-approval-card
                       animate.enter="fade-up"

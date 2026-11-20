@@ -30,4 +30,13 @@ export interface ApprovalRequest {
   approve_label: string;
 }
 
-export type UserRequest = SecretRequest | ApprovalRequest;
+/** The user signs in on the provider's own site; the relay brings them back. */
+export interface SignInRequest {
+  kind: 'sign_in';
+  /** The sign-in's OAuth state. */
+  id: string;
+  service: string;
+  url: string;
+}
+
+export type UserRequest = SecretRequest | ApprovalRequest | SignInRequest;
