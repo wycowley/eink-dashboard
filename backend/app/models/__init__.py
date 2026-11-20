@@ -14,8 +14,6 @@ from .connection import (
     Connection,
     ConnectionCreate,
     ConnectionStatus,
-    SecretAnswer,
-    SecretRequest,
 )
 from .namespace import Namespace, NamespaceCreate
 from .placement import Placement, PlacementCreate, PlacementUpdate
@@ -23,10 +21,23 @@ from .screen import Screen, ScreenCreate, ScreenOrder, ScreenRules, ScreenUpdate
 from .state import StateCondition, StateEntry
 from .thread import Thread, ThreadCreate, ThreadDetail, ThreadItem, Turn, TurnCreate, TurnStatus
 from .tool import BuiltinToolConfig, HttpToolConfig, Tool, ToolCreate, ToolKind
+from .user_request import (
+    ApprovalDetail,
+    ApprovalRequest,
+    RequestAnswer,
+    RequestResult,
+    SecretRequest,
+    UserRequest,
+)
 from .usage import AutomationUsage, DayUsage, UsageSummary, UsageTotals
 from .widget import Widget, WidgetCreate
 
 __all__ = [
+    "ApprovalDetail",
+    "ApprovalRequest",
+    "RequestAnswer",
+    "RequestResult",
+    "UserRequest",
     "Automation",
     "AutomationCreate",
     "AutomationUsage",
@@ -56,7 +67,6 @@ __all__ = [
     "ScreenOrder",
     "ScreenRules",
     "ScreenUpdate",
-    "SecretAnswer",
     "SecretRequest",
     "SkippedChange",
     "StateCondition",

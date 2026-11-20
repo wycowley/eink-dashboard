@@ -40,5 +40,5 @@ class ToolInUse(ValueError):
         self.automations = automations
 
 
-class SecretRequestError(ValueError):
-    """A secret request that is gone, or an answer it can't take."""
+class UserRequestError(ValueError):
+    """A request to the user that is gone, or an answer it can't take."""

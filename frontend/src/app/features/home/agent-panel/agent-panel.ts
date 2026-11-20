@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
-import { SecretRequest } from '../../../core/models';
-import { AgentPart, AgentStore, SECRET_TOOL, SecretState } from './agent-store';
+import { UserRequest } from '../../../core/models';
+import { AgentPart, AgentStore, RequestState, SECRET_TOOL } from './agent-store';
+import { ApprovalCard } from './approval-card';
 import { MarkdownPipe } from './markdown';
 import { SecretCard } from './secret-card';
 import { NgTemplateOutlet } from '@angular/common';
@@ -18,7 +19,7 @@ const TOOL_LABELS: Record<string, string> = {
 /** The conversation, streamed straight onto the page. The prompt belongs to Home. */
 @Component({
   selector: 'app-agent-panel',
-  imports: [MarkdownPipe, NgTemplateOutlet, SecretCard],
+  imports: [ApprovalCard, MarkdownPipe, NgTemplateOutlet, SecretCard],
   templateUrl: './agent-panel.html',
   styleUrl: './agent-panel.css',
 })
@@ -45,7 +46,14 @@ export class AgentPanel {
     return parts.filter((p) => p.kind !== 'tool' || !QUIET_TOOLS.has(p.name));
   }
 
-  protected secretSummary(request: SecretRequest, state: SecretState): string {
+  /** One line for a card that is no longer waiting. */
+  protected requestSummary(request: UserRequest, state: RequestState): string {
+    if (request.kind === 'approval') {
+      const what = request.title.replace(/\?$/, '');
+      if (state === 'approved') return `Approved: ${what}`;
+      if (state === 'declined') return `Declined: ${what}`;
+      return `No answer: ${what}`;
+    }
     switch (state) {
       case 'saved':
         return `${request.service} key saved`;

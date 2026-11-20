@@ -21,18 +21,3 @@ export interface Connection extends Required<ConnectionCreate> {
   created_at: string;
   updated_at: string;
 }
-
-/** The agent asking the user to type a secret. Mirrors SecretRequest in connection.py. */
-export interface SecretRequest {
-  id: string;
-  connection_id: string;
-  service: string;
-  secret_name: string;
-  hosts: string[];
-  instructions: string;
-  signup_url: string | null;
-  /** Already stored: the user may only approve the hosts. */
-  has_value: boolean;
-  /** The stored secret was rejected; a new one is needed. */
-  replacing: boolean;
-}

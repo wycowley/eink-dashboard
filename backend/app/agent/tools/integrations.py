@@ -143,7 +143,7 @@ async def _get_tool(ctx: ToolContext, data: NameInput) -> dict[str, Any]:
 
 
 async def _request_api_key(ctx: ToolContext, data: RequestApiKeyInput) -> dict[str, Any]:
-    if ctx.ask_secret is None:
+    if ctx.ask_user is None:
         raise RuntimeError("can't ask the user for a key here")
     hosts = normalize_hosts(data.hosts)
     connection = await connection_service.ensure_api_key(ctx.db, data.provider, data.service)
@@ -153,7 +153,7 @@ async def _request_api_key(ctx: ToolContext, data: RequestApiKeyInput) -> dict[s
     if stored and covered and not replacing:
         result = "already_set"
     else:
-        result = await ctx.ask_secret(
+        result = await ctx.ask_user(
             SecretRequest(
                 id=new_id(),
                 connection_id=connection.id,

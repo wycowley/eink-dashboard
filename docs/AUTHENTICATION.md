@@ -34,7 +34,7 @@ A connection lists the hosts its secrets may be sent to (`allowed_hosts`, e.g. `
 
 1. The agent calls `request_api_key` (service, secret name, hosts, plain-language steps, sign-up link). The backend creates or reuses the provider's connection.
 2. The chat shows a secure card. The turn waits (15 minutes at most) for the user.
-3. The web app posts the value to `POST /api/threads/{id}/secret-requests/{request_id}`. It goes straight to the secrets table and the hosts are approved. The model only sees `saved`, `approved`, `cancelled`, `timed_out` or `already_set`.
+3. The web app posts the value to `POST /api/threads/{id}/requests/{request_id}`. It goes straight to the secrets table and the hosts are approved. The model only sees `saved`, `approved`, `cancelled`, `timed_out` or `already_set`.
 4. If a stored key is rejected (401/403), the connection becomes `needs_reauth` and the agent asks again with a "Replace your key" card.
 
 Keys can also be replaced or removed on the Connections panel of the home page.
@@ -140,14 +140,15 @@ A remote MCP server is used like a web API, not a live connection.
 1. User: _"Connect my Notion."_
 2. The agent finds the server URL: from a small curated list shipped with the app, by searching the official MCP Registry, or from a URL the user pastes.
 3. The agent calls the backend's `connect_mcp_server(url)` action. Agents never handle credentials.
-4. If the server requires sign-in, the backend follows the MCP auth spec:
+4. **The user approves the server first**, on an approval card in the chat ([Asking the user](AGENTS.md#asking-the-user)), before the Pi contacts it at all, since registering a client creates something on the server's side. The backend fills the card from what it checked itself, never from the model's words: the server's name and host, where the URL came from (curated list, MCP Registry, or pasted, with a "check you trust this" warning for pasted URLs), and that its tools become available to the agent and automations. A declined server isn't asked about again in the same turn.
+5. If the server requires sign-in, the backend follows the MCP auth spec:
     - discovers the server's sign-in endpoints
     - registers itself as an OAuth client automatically (Dynamic Client Registration), with the relay as its `redirect_uri`
     - starts a PKCE sign-in and returns a link for the web app to open
 
     Check whether the MCP Python SDK's OAuth client helper covers this before writing it from scratch.
 
-5. The user approves → relay → Pi. The Pi stores tokens and its client registration as secrets, saves the tool list, and shows the user the new tools.
+6. The user signs in → relay → Pi. The Pi stores tokens and its client registration as secrets, saves the tool list, and shows the user the new tools.
 
 Caveats:
 

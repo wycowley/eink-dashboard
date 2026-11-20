@@ -12,7 +12,7 @@ from app.agent.turns import LLMNotConfigured, TurnInProgress
 from app.db import agent_changes, llm_calls, threads
 from app.models import (
     Change,
-    SecretAnswer,
+    RequestAnswer,
     Thread,
     ThreadCreate,
     ThreadDetail,
@@ -68,7 +68,7 @@ async def get_thread(
         usage=await llm_calls.thread_totals(db, thread_id),
         context_tokens=context_tokens,
         suggest_new_thread=context_tokens >= settings.agent_context_nudge_tokens,
-        secret_request=manager.pending_secret(thread_id),
+        pending_request=manager.pending_request(thread_id),
     )
 
 
@@ -86,8 +86,8 @@ def _sse(event: dict[str, Any]) -> str:
 @router.post("/{thread_id}/turns")
 async def create_turn(db: DB, turns: Turns, thread_id: str, data: TurnCreate) -> StreamingResponse:
     """Send a message. Streams `text/event-stream` events until the turn ends:
-    `turn_started`, `text` (delta), `tool_call`, `tool_result`, `secret_request`,
-    `secret_request_closed`, `turn_finished` (status, error, usage, changes). The turn
+    `turn_started`, `text` (delta), `tool_call`, `tool_result`, `user_request`,
+    `user_request_closed`, `turn_finished` (status, error, usage, changes). The turn
     keeps running if the client disconnects."""
     found(await threads.get(db, thread_id), "thread", thread_id)
     try:
@@ -117,23 +117,22 @@ async def stop_turn(db: DB, turns: Turns, thread_id: str) -> None:
     turns.stop(thread_id)
 
 
-@router.post("/{thread_id}/secret-requests/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def answer_secret_request(
-    db: DB, turns: Turns, thread_id: str, request_id: str, body: SecretAnswer
+@router.post("/{thread_id}/requests/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def answer_request(
+    db: DB, turns: Turns, thread_id: str, request_id: str, body: RequestAnswer
 ) -> None:
-    """Store the secret the agent asked for (or, with no value, only approve its new
-    hosts). The value goes straight to the secrets table, never into the thread.
-    409 if the request isn't waiting any more."""
+    """Answer a card the agent is waiting on. An approval is approved. A secret is
+    stored (or, with no value, only its new hosts approved); the value goes straight to
+    the secrets table, never into the thread. 409 if the request isn't waiting any more."""
     found(await threads.get(db, thread_id), "thread", thread_id)
-    await turns.answer_secret(thread_id, request_id, body.value)
+    await turns.answer_request(thread_id, request_id, body.value)
 
 
-@router.post(
-    "/{thread_id}/secret-requests/{request_id}/cancel", status_code=status.HTTP_204_NO_CONTENT
-)
-async def cancel_secret_request(db: DB, turns: Turns, thread_id: str, request_id: str) -> None:
+@router.post("/{thread_id}/requests/{request_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
+async def cancel_request(db: DB, turns: Turns, thread_id: str, request_id: str) -> None:
+    """Decline an approval, or skip a secret."""
     found(await threads.get(db, thread_id), "thread", thread_id)
-    turns.cancel_secret(thread_id, request_id)
+    turns.cancel_request(thread_id, request_id)
 
 
 async def _turn_in_thread(db: DB, thread_id: str, turn_id: str) -> Turn:

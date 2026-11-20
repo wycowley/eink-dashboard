@@ -53,7 +53,23 @@ Everything in the tool registry (weather, calendar, MCP tools), loaded fresh at 
 - A call that arrives with a namespace goes to a user tool; one without goes to an agent tool.
 - A user tool call has the same timeout as an automation run.
 
-Planned: tools with side effects (send an email, create an event) carry a flag, and the loop pauses to ask the user to confirm before running one. Not built yet, because every tool that exists today only reads.
+Planned: tools with side effects (send an email, create an event) carry a flag, and the loop pauses to ask the user to confirm before running one, with an approval card (below). Not built yet, because every tool that exists today only reads.
+
+### Asking the user
+
+An agent tool can pause the turn to show a card in the chat with `ctx.ask_user(request)`. The turn waits (`user_request_timeout_seconds`, 15 minutes) and the tool gets back one word; the model never sees what the user typed.
+
+| Kind       | Card                                                    | Results                             | Used by                               |
+| ---------- | ------------------------------------------------------- | ----------------------------------- | ------------------------------------- |
+| `secret`   | secure key input, the hosts it may be sent to           | `saved`, `approved` (hosts only)    | `request_api_key`                     |
+| `approval` | title, summary, detail rows, optional warning; Approve / Decline | `approved`, `declined`     | `connect_mcp_server` (planned), tools with side effects (planned) |
+
+Every kind can also end `cancelled` (a skipped key) or `timed_out`.
+
+- The stream sends `user_request` and `user_request_closed`. `GET /threads/{id}` returns the waiting card as `pending_request`, so a reloaded page shows it again.
+- The web app answers with `POST /threads/{id}/requests/{request_id}` (a secret's `value`, nothing for an approval) or `/cancel`.
+- The backend fills an approval card from what it checked itself, never from the model's own words, so a prompt-injected agent can't describe one thing and do another.
+- Planned: a `sign_in` kind that shows an OAuth link and closes when the relay's callback reaches the Pi.
 
 ### Builder tools: wrappers over the services layer
 

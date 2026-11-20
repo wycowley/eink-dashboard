@@ -45,27 +45,3 @@ def normalize_hosts(hosts: list[str]) -> list[str]:
         if host not in out:
             out.append(host)
     return out
-
-
-class SecretRequest(Model):
-    """The agent asking the user to type a secret into the web app."""
-
-    id: str
-    connection_id: str
-    # The connection's display name, e.g. "WMATA (DC Metro)".
-    service: str
-    secret_name: str
-    # Hosts the user approves sending the secret to.
-    hosts: list[str]
-    # Plain-language steps to get the key.
-    instructions: str
-    signup_url: str | None = None
-    # The secret is already stored: the user may only approve the hosts.
-    has_value: bool = False
-    # The stored secret was rejected: the user should enter a new one.
-    replacing: bool = False
-
-
-class SecretAnswer(Model):
-    # Left out only to approve new hosts for a secret already stored.
-    value: str | None = Field(default=None, min_length=1)

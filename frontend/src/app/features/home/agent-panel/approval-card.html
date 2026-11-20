@@ -1,0 +1,27 @@
+<p class="approval-title">{{ request().title }}</p>
+<p class="approval-summary">{{ request().summary }}</p>
+@if (request().details.length) {
+  <dl>
+    @for (detail of request().details; track $index) {
+      <div>
+        <dt>{{ detail.label }}</dt>
+        <dd>{{ detail.value }}</dd>
+      </div>
+    }
+  </dl>
+}
+@if (request().warning) {
+  <p class="warning">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L2 21h20z M12 10v5 M12 18h.01" /></svg>
+    {{ request().warning }}
+  </p>
+}
+@if (error()) {
+  <p class="error">{{ error() }}</p>
+}
+<div class="approval-actions">
+  <button type="button" class="approve" [disabled]="sending()" (click)="approve.emit()">
+    {{ sending() ? 'Sending…' : request().approve_label }}
+  </button>
+  <button type="button" class="link" [disabled]="sending()" (click)="decline.emit()">Decline</button>
+</div>

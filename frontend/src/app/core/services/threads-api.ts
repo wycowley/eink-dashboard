@@ -28,13 +28,14 @@ export class ThreadsApi {
     return this.api.post<void>(`/threads/${threadId}/stop`);
   }
 
-  /** Stores the secret the agent asked for; no value only approves new hosts. */
-  answerSecret(threadId: string, requestId: string, value: string | null) {
-    return this.api.post<void>(`/threads/${threadId}/secret-requests/${requestId}`, { value });
+  /** Answers a card: approves it, or stores the secret it asked for (no value only approves new hosts). */
+  answerRequest(threadId: string, requestId: string, value: string | null = null) {
+    return this.api.post<void>(`/threads/${threadId}/requests/${requestId}`, { value });
   }
 
-  cancelSecret(threadId: string, requestId: string) {
-    return this.api.post<void>(`/threads/${threadId}/secret-requests/${requestId}/cancel`);
+  /** Declines an approval, or skips a secret. */
+  cancelRequest(threadId: string, requestId: string) {
+    return this.api.post<void>(`/threads/${threadId}/requests/${requestId}/cancel`);
   }
 
   undo(threadId: string, turnId: string) {

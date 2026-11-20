@@ -14,7 +14,7 @@ from app.models import ConnectionCreate, HttpToolConfig, NamespaceCreate, Thread
 from app.runtime import executor
 from app.runtime.scheduler import Runner
 from app.services import tools as tool_service
-from app.services.errors import InvalidTool, SecretRequestError
+from app.services.errors import InvalidTool, UserRequestError
 from app.services.journal import Journal
 from app.services.undo import undo_turn
 from app.tools import http
@@ -223,8 +223,8 @@ async def _manager_turn(db, llm, answer):
         events = []
         async for event in await manager.start(thread.id, "show my next train"):
             events.append(event)
-            if event["type"] == "secret_request":
-                assert manager.pending_secret(thread.id).id == event["request"]["id"]
+            if event["type"] == "user_request":
+                assert manager.pending_request(thread.id).id == event["request"]["id"]
                 await answer(manager, thread.id, event["request"])
         return thread, events
     finally:
@@ -274,10 +274,11 @@ async def test_agent_connects_an_api_key_service(db, server):
     )
 
     async def answer(manager, thread_id, request):
+        assert request["kind"] == "secret"
         assert request["hosts"] == ["api.metro.test"] and not request["has_value"]
-        with pytest.raises(SecretRequestError):
-            await manager.answer_secret(thread_id, request["id"], None)
-        await manager.answer_secret(thread_id, request["id"], KEY)
+        with pytest.raises(UserRequestError):
+            await manager.answer_request(thread_id, request["id"], None)
+        await manager.answer_request(thread_id, request["id"], KEY)
 
     thread, events = await _manager_turn(db, llm, answer)
 
@@ -287,7 +288,7 @@ async def test_agent_connects_an_api_key_service(db, server):
     tried = json.loads(results["c3"]["output"])
     assert tried["status"] == 200 and tried["output_schema"]["type"] == "array"
     assert '"Min": "4"' in json.loads(results["c5"]["output"])["output"]
-    assert ("secret_request_closed", "saved") in [
+    assert ("user_request_closed", "saved") in [
         (e["type"], e.get("result")) for e in events
     ]
     # The key never entered the thread.
@@ -307,7 +308,7 @@ async def test_cancelled_key_request_and_stored_key_skip(db):
     )
 
     async def cancel(manager, thread_id, request):
-        manager.cancel_secret(thread_id, request["id"])
+        manager.cancel_request(thread_id, request["id"])
 
     _, events = await _manager_turn(db, llm, cancel)
     (result,) = [e for e in events if e.get("call_id") == "c2" and e["type"] == "tool_result"]
@@ -332,7 +333,7 @@ async def test_cancelled_key_request_and_stored_key_skip(db):
 
     await run_turn(
         db=db, llm=llm, thread_id=thread.id, turn_id=turn.id, message="go",
-        tools=INTEGRATION_TOOLS, ctx=ToolContext(db=db, runner=None, ask_secret=never),
+        tools=INTEGRATION_TOOLS, ctx=ToolContext(db=db, runner=None, ask_user=never),
         emit=emit, max_steps=3,
     )
     (result,) = [e for e in events if e["type"] == "tool_result"]
@@ -367,16 +368,16 @@ async def test_undo_removes_the_tool_and_its_new_namespace(db):
     assert await tools.get_by_name(db, "bus_times") is None
 
 
-def test_secret_request_api(tmp_path):
+def test_user_request_api(tmp_path):
     from fastapi.testclient import TestClient
 
     from app.main import create_app
 
     with TestClient(create_app(Settings(data_dir=tmp_path, scheduler_enabled=False))) as client:
         thread = client.post("/api/threads", json={}).json()
-        resp = client.post(f"/api/threads/{thread['id']}/secret-requests/nope", json={"value": "x"})
+        resp = client.post(f"/api/threads/{thread['id']}/requests/nope", json={"value": "x"})
         assert resp.status_code == 409
-        assert client.get(f"/api/threads/{thread['id']}").json()["secret_request"] is None
+        assert client.get(f"/api/threads/{thread['id']}").json()["pending_request"] is None
         conn = client.post(
             "/api/connections",
             json={"type": "api_key", "provider": "m", "display_name": "M", "allowed_hosts": ["Bad Host"]},
@@ -407,7 +408,7 @@ async def test_a_rejected_trial_asks_to_replace_the_key(db, server):
 
     request_key = next(t for t in INTEGRATION_TOOLS if t.name == "request_api_key")
     ok, _ = await request_key.call(
-        ToolContext(db=db, runner=None, ask_secret=ask),
+        ToolContext(db=db, runner=None, ask_user=ask),
         json.dumps(REQUEST_KEY | {"hosts": ["api.metro.test"]}),
     )
     assert ok and asked[0].replacing and not asked[0].has_value

@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.db.database import Database
-from app.models import SecretRequest
+from app.models import RequestResult, UserRequest
 from app.models.common import Model
 from app.runtime.scheduler import Runner
 from app.services.journal import Journal
@@ -33,9 +33,8 @@ class ToolContext:
     runner: Runner
     # The turn's journal: pass it to every mutating service call so the turn can be undone.
     journal: Journal | None = None
-    # Shows the user a secure input and waits: "saved", "approved", "cancelled" or
-    # "timed_out". None outside a chat turn.
-    ask_secret: Callable[[SecretRequest], Awaitable[str]] | None = None
+    # Shows the user a card in the chat and waits for the answer. None outside a chat turn.
+    ask_user: Callable[[UserRequest], Awaitable[RequestResult]] | None = None
 
 
 @dataclass(frozen=True)

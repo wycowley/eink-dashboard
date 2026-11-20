@@ -41,20 +41,31 @@
                     }
                   }
                 </div>
-              } @else if (part.kind === 'secret') {
+              } @else if (part.kind === 'request') {
                 @if (part.state === 'pending' || part.state === 'sending') {
-                  <app-secret-card
-                    animate.enter="fade-up"
-                    [request]="part.request"
-                    [sending]="part.state === 'sending'"
-                    [error]="part.error"
-                    (save)="store.answerSecret(message, part.request, $event)"
-                    (cancel)="store.cancelSecret(message, part.request)"
-                  />
+                  @if (part.request.kind === 'secret') {
+                    <app-secret-card
+                      animate.enter="fade-up"
+                      [request]="part.request"
+                      [sending]="part.state === 'sending'"
+                      [error]="part.error"
+                      (save)="store.answerRequest(message, part.request, $event)"
+                      (cancel)="store.cancelRequest(message, part.request)"
+                    />
+                  } @else {
+                    <app-approval-card
+                      animate.enter="fade-up"
+                      [request]="part.request"
+                      [sending]="part.state === 'sending'"
+                      [error]="part.error"
+                      (approve)="store.answerRequest(message, part.request)"
+                      (decline)="store.cancelRequest(message, part.request)"
+                    />
+                  }
                 } @else {
-                  <p class="tool" [class.failed]="part.state === 'cancelled' || part.state === 'timed_out'" [class.done]="part.state === 'saved' || part.state === 'approved'">
+                  <p class="tool" [class.failed]="part.state !== 'saved' && part.state !== 'approved'" [class.done]="part.state === 'saved' || part.state === 'approved'">
                     <span class="mark" aria-hidden="true"></span>
-                    {{ secretSummary(part.request, part.state) }}
+                    {{ requestSummary(part.request, part.state) }}
                   </p>
                 }
               } @else {

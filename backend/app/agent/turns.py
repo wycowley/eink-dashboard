@@ -15,10 +15,10 @@ from app.db import agent_changes, llm_calls, secrets, threads
 from app.db.database import Database
 from app.llm.client import API_KEY_SECRETS, LLMProvider, get_provider
 from app.llm.usage import Caller, calling_as
-from app.models import SecretRequest, Turn
+from app.models import RequestResult, SecretRequest, Turn, UserRequest
 from app.runtime.scheduler import Runner
 from app.services import connections as connection_service
-from app.services.errors import SecretRequestError
+from app.services.errors import UserRequestError
 from app.services.journal import Journal
 
 from .loop import run_turn
@@ -43,10 +43,10 @@ class LLMNotConfigured(Exception):
 
 
 @dataclass
-class _PendingSecret:
+class _Pending:
     thread_id: str
-    request: SecretRequest
-    answer: asyncio.Future[str]
+    request: UserRequest
+    answer: asyncio.Future[RequestResult]
 
 
 def _title(message: str) -> str:
@@ -61,8 +61,8 @@ class TurnManager:
         self._runner = runner
         # By thread id: one turn at a time per thread.
         self._tasks: dict[str, asyncio.Task] = {}
-        # By request id: turns waiting for the user to type a secret.
-        self._secrets: dict[str, _PendingSecret] = {}
+        # By request id: turns waiting for the user to answer a card.
+        self._pending: dict[str, _Pending] = {}
 
     def is_running(self, thread_id: str) -> bool:
         return thread_id in self._tasks
@@ -133,7 +133,7 @@ class TurnManager:
                         db=self._db,
                         runner=self._runner,
                         journal=Journal(self._db, turn.id),
-                        ask_secret=self._secret_asker(turn.thread_id, events.put),
+                        ask_user=self._asker(turn.thread_id, events.put),
                     ),
                     emit=events.put,
                     max_steps=self._settings.agent_max_steps,
@@ -177,56 +177,65 @@ class TurnManager:
         finally:
             await events.put(None)
 
-    # --- secrets the agent asks the user for -----------------------------------
+    # --- cards the agent asks the user to answer -------------------------------
 
-    def _secret_asker(
+    def _asker(
         self, thread_id: str, emit: Callable[[dict[str, Any]], Awaitable[None]]
-    ) -> Callable[[SecretRequest], Awaitable[str]]:
-        async def ask(request: SecretRequest) -> str:
-            answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-            self._secrets[request.id] = _PendingSecret(thread_id, request, answer)
-            result = "timed_out"
+    ) -> Callable[[UserRequest], Awaitable[RequestResult]]:
+        async def ask(request: UserRequest) -> RequestResult:
+            answer: asyncio.Future[RequestResult] = asyncio.get_running_loop().create_future()
+            self._pending[request.id] = _Pending(thread_id, request, answer)
+            result: RequestResult = "timed_out"
             try:
-                await emit({"type": "secret_request", "request": request.model_dump(mode="json")})
+                await emit({"type": "user_request", "request": request.model_dump(mode="json")})
                 result = await asyncio.wait_for(
-                    answer, self._settings.secret_request_timeout_seconds
+                    answer, self._settings.user_request_timeout_seconds
                 )
             except TimeoutError:
                 pass
             finally:
-                del self._secrets[request.id]
-                await emit({"type": "secret_request_closed", "id": request.id, "result": result})
+                del self._pending[request.id]
+                await emit({"type": "user_request_closed", "id": request.id, "result": result})
             return result
 
         return ask
 
-    def pending_secret(self, thread_id: str) -> SecretRequest | None:
-        for pending in self._secrets.values():
+    def pending_request(self, thread_id: str) -> UserRequest | None:
+        for pending in self._pending.values():
             if pending.thread_id == thread_id:
                 return pending.request
         return None
 
-    def _waiting(self, thread_id: str, request_id: str) -> _PendingSecret:
-        pending = self._secrets.get(request_id)
+    def _waiting(self, thread_id: str, request_id: str) -> _Pending:
+        pending = self._pending.get(request_id)
         if pending is None or pending.thread_id != thread_id or pending.answer.done():
-            raise SecretRequestError("this request is no longer waiting for an answer")
+            raise UserRequestError("this request is no longer waiting for an answer")
         return pending
 
-    async def answer_secret(self, thread_id: str, request_id: str, value: str | None) -> None:
-        """Store the secret and allow its hosts, then let the turn go on. The value
-        never enters the thread."""
+    async def answer_request(self, thread_id: str, request_id: str, value: str | None) -> None:
+        """Approve, or for a secret, store it and allow its hosts. Then the turn goes on.
+        A secret's value never enters the thread."""
         pending = self._waiting(thread_id, request_id)
         request = pending.request
-        if value is None and not request.has_value:
-            raise SecretRequestError("enter the key first")
-        await connection_service.set_secret(
-            self._db, request.connection_id, request.secret_name, value, add_hosts=request.hosts
-        )
+        result: RequestResult = "approved"
+        if isinstance(request, SecretRequest):
+            if value is None and not request.has_value:
+                raise UserRequestError("enter the key first")
+            await connection_service.set_secret(
+                self._db, request.connection_id, request.secret_name, value, add_hosts=request.hosts
+            )
+            if value is not None:
+                result = "saved"
+        elif value is not None:
+            raise UserRequestError("this request doesn't take a value")
         if not pending.answer.done():
-            pending.answer.set_result("saved" if value is not None else "approved")
+            pending.answer.set_result(result)
 
-    def cancel_secret(self, thread_id: str, request_id: str) -> None:
-        self._waiting(thread_id, request_id).answer.set_result("cancelled")
+    def cancel_request(self, thread_id: str, request_id: str) -> None:
+        pending = self._waiting(thread_id, request_id)
+        pending.answer.set_result(
+            "cancelled" if isinstance(pending.request, SecretRequest) else "declined"
+        )
 
     def stop(self, thread_id: str) -> bool:
         """Cancel the thread's running turn, if any."""

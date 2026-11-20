@@ -15,7 +15,7 @@ from app.services.errors import (
     BuiltinTool,
     InvalidTool,
     NotFound,
-    SecretRequestError,
+    UserRequestError,
     ToolInUse,
     TriggerCycle,
     UnknownTool,
@@ -92,8 +92,8 @@ def register(app: FastAPI) -> None:
             {"message": "tool is used by automations", "automations": exc.automations},
         )
 
-    @app.exception_handler(SecretRequestError)
-    async def _secret_request(_: Request, exc: SecretRequestError) -> JSONResponse:
+    @app.exception_handler(UserRequestError)
+    async def _user_request(_: Request, exc: UserRequestError) -> JSONResponse:
         return _error(status.HTTP_409_CONFLICT, str(exc))
 
     @app.exception_handler(ValidationError)

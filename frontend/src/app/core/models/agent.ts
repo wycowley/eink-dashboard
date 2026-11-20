@@ -1,4 +1,4 @@
-import { SecretRequest } from './connection';
+import { RequestResult, UserRequest } from './user-request';
 
 /** Mirrors backend/app/models/thread.py and the events of POST /threads/{id}/turns. */
 export interface Thread {
@@ -26,11 +26,9 @@ export interface ThreadItem {
 export interface ThreadDetail extends Thread {
   turns: Turn[];
   items: ThreadItem[];
-  /** A running turn waiting for the user to enter a secret. */
-  secret_request: SecretRequest | null;
+  /** A running turn waiting for the user to answer a card. */
+  pending_request: UserRequest | null;
 }
-
-export type SecretResult = 'saved' | 'approved' | 'cancelled' | 'timed_out';
 
 export interface AgentChange {
   id: number;
@@ -44,8 +42,8 @@ export type AgentEvent =
   | { type: 'text'; delta: string }
   | { type: 'tool_call'; call_id: string; name: string; arguments: string }
   | { type: 'tool_result'; call_id: string; ok: boolean; output: string }
-  | { type: 'secret_request'; request: SecretRequest }
-  | { type: 'secret_request_closed'; id: string; result: SecretResult }
+  | { type: 'user_request'; request: UserRequest }
+  | { type: 'user_request_closed'; id: string; result: RequestResult }
   | {
       type: 'turn_finished';
       turn_id: string;
