@@ -42,13 +42,14 @@ backend/
     - later, the judge.
 - **`services/`** holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations), the per-turn change journal and undo. It raises its own errors (`services/errors.py`), never `HTTPException`. Routers are thin wrappers over it; reads with no logic (lists) may still go straight to `db/`. Tools, namespaces and connections are in it too.
 - **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, hand-declared agent tools that call `services/`, and loadable skills (`automations` and `layout` so far). Design: [AGENTS.md](AGENTS.md).
-- **`display/`** turns a screen plus current state into pixels on the panel. The first two items are built:
+- **`display/`** turns a screen plus current state into pixels on the panel:
     - `render.py` turns a screen and current state into the HTML page; `conditions.py` evaluates state conditions.
     - `summary.py` describes a screen in text for the agent: boxes, visible text, problems.
     - `selection.py` picks the active screen. Enabled screens are ordered by `priority`, highest first (the knob order; the top one is home). A screen whose `rules.when` holds takes over. A manual pick (web app or knob) is pinned for 15 minutes, unless a screen becomes triggered that wasn't when it was picked. The pin lives in memory on `app.state.selector`.
     - `screenshot.py` loads that page in Chromium (Playwright) at 800×480 and reduces the screenshot to the panel's gray levels (see [Rendering](#rendering)).
-    - Change detection compares the result with the last push and skips the push if it's unchanged.
-    - A driver interface has two implementations: the real e-ink driver, and a mock that writes a PNG to disk so you can develop off the Pi.
+    - `loop.py`: the display loop, a task in the lifespan (only when there's a panel). It wakes when poked (pin, next/previous, `POST /api/display/refresh`) or `min_refresh_seconds` after its last update. It skips Chromium when the screen's HTML is unchanged (re-screenshotting every 15 minutes for images behind the same URL), and an exception never stops it. `GET /api/display` reports its last refresh under `panel`.
+    - `refresh.py` picks the refresh: full for the first frame, on request, every `EINK_DISPLAY_MAX_PARTIALS` partials (ghosting) and after 24 hours without one; otherwise a partial of the changed box, or nothing if no pixel changed.
+    - `driver.py`: the driver interface and a mock that writes `data/display.png`. `EINK_DISPLAY_DRIVER=auto` (default) uses `epd7in5_v2.py`, the Waveshare 7.5" V2 driver, on a Pi with SPI enabled, and runs no display loop elsewhere; set `mock` to try the loop off the Pi. Driver calls block, so they run in a thread.
 
 ## Import rules
 
@@ -131,7 +132,7 @@ Built: `display/render.py` and the route in `api/render.py` (mounted at `/render
 - Placements are edited one at a time (`db/placements.py`); replacing the whole layout is a separate operation. Updating a screen never touches its placements.
 
 - **Preview:** the web app (the built Angular app, served by the same FastAPI server) shows `/render/{screen_id}` in an iframe.
-- **Panel image:** `GET /render/{screen_id}.png` (`display/screenshot.py`) loads the same page in Chromium and returns a PNG reduced to the panel's gray levels (`EINK_PANEL_GRAY_LEVELS`, 2 or 4, default 4). Each pixel goes to its nearest level so text edges stay sharp, except inside `<img>` elements, which are dithered so photos keep their shading. The display loop (not built) will hand this image to the driver. 503 if Chromium isn't installed (`playwright install chromium`).
+- **Panel image:** `GET /render/{screen_id}.png` (`display/screenshot.py`) loads the same page in Chromium and returns a PNG reduced to the panel's gray levels (`EINK_PANEL_GRAY_LEVELS`, 2 or 4, default 2; the panel itself always gets 2). Each pixel goes to its nearest level so text edges stay sharp, except inside `<img>` elements, which are dithered so photos keep their shading. The display loop hands the 2-level image to the driver. 503 if Chromium isn't installed (`playwright install chromium`).
 - **Measuring:** `measure` loads the same page and reports each placement's visible text and content size, for the agent's screen summary ([AGENTS.md](AGENTS.md#seeing-a-screen)).
 - **Templates** are sandboxed: inline CSS, no JS, no external assets other than `https:` images.
 - **Route order:** register `/render/...` and `/api/...` before the SPA's catch-all.

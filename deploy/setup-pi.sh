@@ -11,9 +11,22 @@ if [ "$(uname -m)" != "aarch64" ]; then
 fi
 
 sudo apt-get update
-sudo apt-get install -y git rsync python3-venv python3-pip
+# The panel driver uses apt's spidev/gpiozero/lgpio; the venv sees them via system site packages.
+sudo apt-get install -y git rsync python3-venv python3-pip \
+  python3-spidev python3-gpiozero python3-lgpio
 
-[ -d "$REPO/backend/.venv" ] || python3 -m venv "$REPO/backend/.venv"
+REBOOT=""
+if [ "$(sudo raspi-config nonint get_spi)" != "0" ]; then
+  sudo raspi-config nonint do_spi 0
+  REBOOT=1
+fi
+
+if [ -d "$REPO/backend/.venv" ]; then
+  sed -i 's/^include-system-site-packages = false/include-system-site-packages = true/' \
+    "$REPO/backend/.venv/pyvenv.cfg"
+else
+  python3 -m venv --system-site-packages "$REPO/backend/.venv"
+fi
 "$REPO/backend/.venv/bin/pip" install --upgrade pip
 "$REPO/backend/.venv/bin/pip" install -e "$REPO/backend"
 sudo "$REPO/backend/.venv/bin/playwright" install-deps chromium
@@ -38,4 +51,8 @@ EOF
 
 sudo systemctl daemon-reload
 sudo systemctl enable "$SERVICE"
-"$REPO/deploy/update-pi.sh"
+if [ -n "$REBOOT" ]; then
+  echo "SPI was just enabled: run 'sudo reboot', and the service starts after the reboot."
+else
+  "$REPO/deploy/update-pi.sh"
+fi

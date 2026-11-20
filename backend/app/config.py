@@ -28,8 +28,13 @@ class Settings(BaseSettings):
     frontend_dist: Path = Path(__file__).resolve().parents[2] / "frontend/dist/frontend/browser"
 
     min_refresh_seconds: int = 60
-    # Gray levels the panel can show, black and white included.
-    panel_gray_levels: Literal[2, 4] = 4
+    # Gray levels for the /render PNG preview. The panel always shows 2 (partial refreshes are 1-bit).
+    panel_gray_levels: Literal[2, 4] = 2
+    # auto: the e-ink panel on a Pi with SPI enabled, otherwise no display loop.
+    # mock: write each frame to <data_dir>/display.png.
+    display_driver: Literal["auto", "epd7in5_v2", "mock", "none"] = "auto"
+    # Partial refreshes before a full one clears the ghosting.
+    display_max_partials: int = 60
 
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0

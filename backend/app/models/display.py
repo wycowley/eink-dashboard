@@ -9,6 +9,17 @@ class DisplayScreen(Model):
     name: str
 
 
+class PanelStatus(Model):
+    """The e-ink panel's last refresh."""
+
+    driver: str
+    last_refresh_at: datetime | None = None
+    last_refresh_kind: Literal["full", "partial"] | None = None
+    partials_since_full: int = 0
+    # The last update's failure; cleared by the next one that works.
+    error: str | None = None
+
+
 class DisplayStatus(Model):
     """What the display shows and why."""
 
@@ -18,6 +29,8 @@ class DisplayStatus(Model):
     pinned_until: datetime | None = None
     # Enabled screens in knob order.
     screens: list[DisplayScreen]
+    # None when there's no panel (off the Pi).
+    panel: PanelStatus | None = None
 
 
 class PinRequest(Model):

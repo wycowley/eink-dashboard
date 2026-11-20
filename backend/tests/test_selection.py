@@ -117,6 +117,7 @@ def test_display_api(tmp_path):
     with TestClient(create_app(settings)) as client:
         assert client.get("/api/display").json() == {
             "screen_id": None, "reason": "none", "pinned_until": None, "screens": [],
+            "panel": None,
         }
         a = client.post("/api/screens", json={"name": "a", "priority": 2}).json()
         b = client.post("/api/screens", json={"name": "b"}).json()

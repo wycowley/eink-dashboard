@@ -21,7 +21,17 @@ The HAT sits on the whole 40-pin header but only uses these pins:
 | DIN (MOSI) / CLK (SCLK) / CS (CE0) | 10 / 11 / 8 | 19 / 23 / 24 |
 | DC / RST / BUSY / PWR | 25 / 17 / 24 / 18 | 22 / 11 / 18 / 12 |
 
-A full refresh takes about 4 seconds. That limits how fast the knob can feel.
+The panel is the **V2** (800x480). Driver: `backend/app/display/epd7in5_v2.py`, which needs SPI enabled (`deploy/setup-pi.sh` does this). Waveshare's refresh times:
+
+| Mode | Time | Notes |
+| --- | --- | --- |
+| Full | ~4 s | Flashes. Clears ghosting. |
+| Partial | ~0.4 s | No flash; only changed pixels move. Ghosting builds up, so a full refresh runs every `EINK_DISPLAY_MAX_PARTIALS`. |
+| 4-gray | ~2.1 s | Full refresh only. Panels sold after Oct 2023. |
+
+**Black and white only.** A partial refresh needs both of the controller's 1-bit frame buffers, one for the old frame and one for the new. 4-gray mode uses both for the gray value, so it can't do partials ([V2 specification](https://files.waveshare.com/upload/6/60/7.5inch_e-Paper_V2_Specification.pdf), DTM1/DTM2 and the CDI LUT tables). Photos are dithered to black and white.
+
+**Future: 4-gray screens.** Let a screen opt into 4 gray levels for photos. It would render with 4 levels and refresh with Waveshare's `init_4Gray` sequence, always as a full refresh. A 4-gray refresh limited to a partial window (`0x90`) might flash only the changed area; it's untested. Going back to a black-and-white screen then needs a full refresh before partials resume.
 
 ## Knob
 

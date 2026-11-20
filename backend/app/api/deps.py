@@ -5,6 +5,7 @@ from fastapi import Depends, Request
 from app.agent.turns import TurnManager
 from app.config import Settings
 from app.db.database import Database
+from app.display.loop import Display
 from app.display.selection import Selector
 from app.runtime.scheduler import Runner
 
@@ -42,3 +43,10 @@ def get_selector(request: Request) -> Selector:
 
 
 ScreenSelector = Annotated[Selector, Depends(get_selector)]
+
+
+def get_panel(request: Request) -> Display | None:
+    return request.app.state.display
+
+
+Panel = Annotated[Display | None, Depends(get_panel)]

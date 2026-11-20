@@ -30,6 +30,8 @@ from app.auth.callbacks import OAuthCallbacks
 from app.config import Settings, get_settings
 from app.db import threads as thread_repo
 from app.db.database import Database
+from app.display.driver import open_driver
+from app.display.loop import Display
 from app.display.selection import Selector
 from app.llm import usage as llm_usage
 from app.runtime.scheduler import Runner, scheduler_loop
@@ -60,13 +62,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scheduler = asyncio.create_task(
                 scheduler_loop(app.state.runner, settings.scheduler_tick_seconds)
             )
+        app.state.display = None
+        display_task = None
+        if driver := open_driver(settings):
+            app.state.display = Display(
+                app.state.db,
+                app.state.selector,
+                driver,
+                min_refresh_seconds=settings.min_refresh_seconds,
+                max_partials=settings.display_max_partials,
+            )
+            display_task = asyncio.create_task(app.state.display.run())
         try:
             yield
         finally:
-            if scheduler is not None:
-                scheduler.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await scheduler
+            for task in (scheduler, display_task):
+                if task is not None:
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await task
+            if app.state.display is not None:
+                await app.state.display.close()
             await app.state.turns.shutdown()
             await app.state.runner.shutdown()
             llm_usage.configure(None, {})
