@@ -18,6 +18,7 @@ from app.api import (
     oauth,
     render,
     screens,
+    spa,
     state,
     threads,
     tools,
@@ -89,8 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(module.router, prefix="/api")
     app.include_router(render.router)
     app.include_router(oauth.router)
-    # TODO: mount the built Angular app
-    # (frontend/dist) last.
+    spa.mount(app, settings.frontend_dist)
     return app
 
 

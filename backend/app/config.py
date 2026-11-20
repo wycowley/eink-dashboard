@@ -24,6 +24,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     db_filename: str = "dashboard.db"
+    # The built web app (`npm run build`), served at `/` if present.
+    frontend_dist: Path = Path(__file__).resolve().parents[2] / "frontend/dist/frontend/browser"
 
     min_refresh_seconds: int = 60
     # Gray levels the panel can show, black and white included.
