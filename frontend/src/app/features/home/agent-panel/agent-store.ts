@@ -9,7 +9,8 @@ export type SecretState = 'pending' | 'sending' | SecretResult;
 
 export type AgentPart =
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; callId: string; name: string; state: 'running' | 'done' | 'failed' }
+  /** `args` is the call's JSON arguments. */
+  | { kind: 'tool'; callId: string; name: string; args: string; state: 'running' | 'done' | 'failed' }
   /** The agent asking for a key; `request` is partial when rebuilt from history. */
   | { kind: 'secret'; request: SecretRequest; state: SecretState; error?: string };
 
@@ -203,13 +204,14 @@ export class AgentStore {
           const part = secretPart(item, outputs.get(item['call_id']), detail.secret_request);
           if (part) parts.push(part);
         } else if (item['type'] === 'web_search_call') {
-          parts.push({ kind: 'tool', callId: String(item['id']), name: 'web_search', state: 'done' });
+          parts.push({ kind: 'tool', callId: String(item['id']), name: 'web_search', args: '{}', state: 'done' });
         } else if (item['type'] === 'function_call') {
           const callId = String(item['call_id']);
           parts.push({
             kind: 'tool',
             callId,
             name: String(item['name']),
+            args: String(item['arguments'] ?? '{}'),
             state: outputs.has(callId) ? 'done' : turn.status === 'running' ? 'running' : 'failed',
           });
         } else if (item['role'] === 'assistant') {
@@ -259,7 +261,13 @@ export class AgentStore {
         return this.patch(id, (m) => ({
           parts: [
             ...m.parts,
-            { kind: 'tool', callId: event.call_id, name: event.name, state: 'running' },
+            {
+              kind: 'tool',
+              callId: event.call_id,
+              name: event.name,
+              args: event.arguments,
+              state: 'running',
+            },
           ],
         }));
       case 'tool_result':

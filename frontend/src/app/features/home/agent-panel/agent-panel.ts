@@ -5,8 +5,8 @@ import { MarkdownPipe } from './markdown';
 import { SecretCard } from './secret-card';
 import { NgTemplateOutlet } from '@angular/common';
 
-/** Internal steps that mean nothing to the user. */
-const QUIET_TOOLS = new Set(['load_skill', SECRET_TOOL]);
+/** Steps drawn their own way. */
+const QUIET_TOOLS = new Set([SECRET_TOOL]);
 
 /** What the user sees for a step, when its name alone would be jargon. */
 const TOOL_LABELS: Record<string, string> = {
@@ -59,9 +59,23 @@ export class AgentPanel {
   }
 
   /** `list_screens` → "List screens". */
-  protected toolLabel(name: string): string {
+  protected toolLabel(part: Extract<AgentPart, { kind: 'tool' }>): string {
+    const name = part.name;
+    if (name === 'load_skill') {
+      const skill = argument(part.args, 'name');
+      return skill ? `Loaded the ${skill} skill` : 'Loaded a skill';
+    }
     if (TOOL_LABELS[name]) return TOOL_LABELS[name];
     const words = name.replace(/[_-]+/g, ' ').trim();
     return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+}
+
+function argument(args: string, key: string): string | undefined {
+  try {
+    const value = JSON.parse(args)?.[key];
+    return typeof value === 'string' ? value : undefined;
+  } catch {
+    return undefined;
   }
 }

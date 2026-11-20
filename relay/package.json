@@ -1,0 +1,10 @@
+{
+    "name": "eink-oauth-relay",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "test": "node --test",
+        "serve": "firebase emulators:start --only hosting",
+        "deploy": "firebase deploy --only hosting"
+    }
+}

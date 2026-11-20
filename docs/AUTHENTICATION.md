@@ -80,23 +80,29 @@ Every set of credentials belongs to a **connection**: one Google account, one No
 
 ## OAuth relay
 
-A static GitHub Pages relay is the registered `redirect_uri` for every provider. It only sends the browser back to the Pi.
+A static relay page on Firebase Hosting ([`relay/`](../relay/)) is the registered `redirect_uri` for every provider. It only sends the browser back to the Pi.
 
 ```
-LAN web app ──▶ provider consent page
-                (redirect_uri = https://<user>.github.io/<relay>/,
-                 state = {nonce, return_to: "http://<pi>.local/oauth/callback"})
-            ──▶ relay page (static JS): validate return_to, location.replace(return_to + ?code&state)
-            ──▶ Pi backend: verify nonce, exchange code (+ PKCE verifier) for tokens, store as secrets
+LAN web app ──▶ provider consent page (redirect_uri = https://<project>.web.app/…)
+            ──▶ relay page (static JS): validate return_to, location.replace(return_to + ?code&state&iss)
+            ──▶ Pi backend: verify state, exchange code (+ PKCE verifier) for tokens, store as secrets
 ```
+
+The relay finds the Pi's callback (`return_to`) in one of two places:
+
+- **`?return_to=` on the relay URL**, for MCP servers. Each Pi registers its own client, so its callback is part of the registered `redirect_uri` (`https://<project>.web.app/?return_to=http%3A%2F%2Feink.local%2Foauth%2Fcallback`). The MCP SDK's own `state` stays untouched. If the user later opens the web app at a different address, the Pi registers again.
+- **`state`**, for our own OAuth apps (Google, …), whose `redirect_uri` is the same for every Pi. `state` is base64url JSON `{"n": nonce, "r": return_to}`.
+
+`return_to` is built from the address the user opened the web app at when sign-in started.
 
 Rules:
 
-- **The relay never exchanges codes or sees tokens.** It only forwards the browser.
-- **No open redirect.** The relay only forwards to private-network targets: `*.local`, `10.*`, `172.16–31.*`, `192.168.*`.
+- **The relay never exchanges codes or sees tokens.** It only forwards the browser, with `code`, `state`, `iss` and `error*` and nothing else.
+- **No open redirect.** `return_to` must be `http(s)://<host>[:port]/oauth/callback` exactly (no query, fragment or credentials), where the host is `*.local`, `10.*`, `172.16–31.*`, `192.168.*`, or loopback for development. Anything else shows an error page and the code is dropped.
 - **Use `location.replace`** so the code doesn't stay in browser history.
-- **Verify the `state` nonce** on the Pi to block forged callbacks.
-- **Test it in current Chrome early** (local-network access restrictions).
+- **Only navigate to the Pi, never `fetch` it or frame it.** Chrome's Local Network Access prompt covers fetches, subresources and iframes from public sites, but not top-level navigation. Confirm this in current Chrome once the relay is deployed.
+- **Verify `state`** on the Pi to block forged callbacks.
+- **No third-party scripts.** `firebase.json` sets a strict CSP, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 
 ## PKCE
 

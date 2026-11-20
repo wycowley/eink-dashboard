@@ -43,7 +43,7 @@ Generated artifacts (tools, automations, screens) are data stored in SQLite, not
 
 ## Secrets
 
-Users enter their own API keys in the web app. Secrets are stored separately from tool definitions and injected at execution time. Never inline secrets into generated tool definitions, state, or LLM prompts. OAuth goes through a GitHub Pages relay with PKCE. Only remote MCP servers are supported. Details: [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
+Users enter their own API keys in the web app. Secrets are stored separately from tool definitions and injected at execution time. Never inline secrets into generated tool definitions, state, or LLM prompts. OAuth goes through a static relay page on Firebase Hosting (`relay/`) with PKCE. Only remote MCP servers are supported. Details: [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
 ## Stretch goals (don't build unless asked)
 
