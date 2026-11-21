@@ -23,7 +23,7 @@ Requires **64-bit** Raspberry Pi OS (Playwright's Chromium has no 32-bit ARM bui
    ~/cs301r-final/deploy/setup-pi.sh
    ```
 
-   Setup installs apt packages (including the panel's `spidev`, `gpiozero` and `lgpio`), creates `backend/.venv` with access to them, installs the backend and Chromium with its system libraries, enables SPI, and installs and starts the `eink-dashboard` service. If SPI was off, it asks you to reboot first. It's safe to rerun. Set `EINK_PORT` to use a port other than 80.
+   Setup installs apt packages (including the panel's `spidev`, `gpiozero` and `lgpio`), creates `backend/.venv` with access to them, installs the backend and Chromium with its system libraries, enables SPI, and installs and starts the `eink-dashboard` service. If SPI was off, it asks you to reboot first. It also adds a sudoers rule (`/etc/sudoers.d/eink-dashboard`) that lets your user run only `systemctl restart eink-dashboard` without a password, so `deploy.sh` can restart the service over SSH. It's safe to rerun. Set `EINK_PORT` to use a port other than 80.
 
 3. Optional: put `EINK_*` settings in `~/cs301r-final/backend/.env`. The database is in `backend/data/`.
 

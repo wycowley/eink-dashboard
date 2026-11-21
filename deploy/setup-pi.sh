@@ -51,6 +51,13 @@ EOF
 
 sudo systemctl daemon-reload
 sudo systemctl enable "$SERVICE"
+
+# Lets update-pi.sh restart the service over non-interactive SSH (deploy.sh) without a password.
+SUDOERS=$(mktemp)
+echo "$USER ALL=(root) NOPASSWD: $(command -v systemctl) restart $SERVICE" > "$SUDOERS"
+sudo visudo -cf "$SUDOERS" >/dev/null
+sudo install -m 0440 -o root -g root "$SUDOERS" "/etc/sudoers.d/$SERVICE"
+rm "$SUDOERS"
 if [ -n "$REBOOT" ]; then
   echo "SPI was just enabled: run 'sudo reboot', and the service starts after the reboot."
 else
