@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -118,19 +118,26 @@ class Runner:
         return [a.id for a in due]
 
 
-async def scheduler_loop(runner: Runner, tick_seconds: float) -> None:
+async def scheduler_loop(
+    runner: Runner, tick_seconds: float, on_minute: Callable[[], None] | None = None
+) -> None:
+    """`on_minute` is called once the minute's time state is written and due automations ran."""
     log.info("scheduler started (tick every %gs)", tick_seconds)
     last_minute = None
     while True:
+        new_minute = False
         try:
             local = datetime.now().replace(second=0, microsecond=0)
             if local != last_minute:
                 changed = await write_time(runner.db, local)
                 last_minute = local
+                new_minute = True
                 await runner.notify_changed(changed)
             await runner.tick()
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("scheduler tick failed")
+        if new_minute and on_minute is not None:
+            on_minute()
         await asyncio.sleep(tick_seconds)

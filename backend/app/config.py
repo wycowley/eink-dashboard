@@ -27,14 +27,15 @@ class Settings(BaseSettings):
     # The built web app (`npm run build`), served at `/` if present.
     frontend_dist: Path = Path(__file__).resolve().parents[2] / "frontend/dist/frontend/browser"
 
-    min_refresh_seconds: int = 60
     # Gray levels for the /render PNG preview. The panel always shows 2 (partial refreshes are 1-bit).
     panel_gray_levels: Literal[2, 4] = 2
     # auto: the e-ink panel on a Pi with SPI enabled, otherwise no display loop.
     # mock: write each frame to <data_dir>/display.png.
     display_driver: Literal["auto", "epd7in5_v2", "mock", "none"] = "auto"
-    # Partial refreshes before a full one clears the ghosting.
-    display_max_partials: int = 60
+    # A full refresh clears partial-refresh ghosting on these boundaries (local time, from
+    # midnight), only if anything changed since the last one. The panel otherwise refreshes
+    # on the scheduler's minute tick, or at once on an explicit user action.
+    display_full_refresh_hours: int = 1
 
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0

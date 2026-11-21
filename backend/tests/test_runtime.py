@@ -206,3 +206,15 @@ def test_scheduler_runs_in_the_app(tmp_path, monkeypatch):
                 break
             time.sleep(0.05)
         assert client.get("/api/state/weather.now").json()["value"]["temperature"] == 15.2
+
+
+async def test_scheduler_calls_on_minute_once_per_minute(db):
+    import asyncio
+
+    from app.runtime.scheduler import Runner, scheduler_loop
+
+    calls = []
+    task = asyncio.create_task(scheduler_loop(Runner(db), 0.01, on_minute=lambda: calls.append(1)))
+    await asyncio.sleep(0.1)
+    task.cancel()
+    assert len(calls) == 1

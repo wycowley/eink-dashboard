@@ -1,6 +1,6 @@
 import asyncio
 import io
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,12 +11,13 @@ from app.db import screens as screen_repo
 from app.display import loop as loop_module
 from app.display.driver import open_driver
 from app.display.loop import RESCREENSHOT_EVERY, Display
-from app.display.refresh import MAX_IDLE, Refresh, byte_aligned, decide
+from app.display.refresh import MAX_IDLE, Refresh, byte_aligned, decide, full_due
 from app.display.selection import Selector
 from app.main import create_app
 from app.models import ScreenCreate
 
-T0 = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
+# 9:00 local time, so hour boundaries don't depend on the machine's time zone.
+T0 = datetime(2026, 11, 20, 9, 0).astimezone()
 SIZE = (PANEL_WIDTH, PANEL_HEIGHT)
 
 
@@ -35,14 +36,26 @@ def png(image: Image.Image) -> bytes:
 
 def test_decide():
     blank, dot = frame(), frame((10, 20, 12, 22))
-    args = dict(partials_since_full=0, last_refresh_at=T0, now=T0)
+    args = dict(partials_since_full=0, last_full_at=T0, last_refresh_at=T0, now=T0)
     assert decide(None, blank, **args) == Refresh("full", (0, 0, *SIZE))
     assert decide(blank, blank, **args) is None
     assert decide(blank, blank, **args, force_full=True).kind == "full"
     assert decide(blank, dot, **args) == Refresh("partial", (8, 20, 16, 23))
-    assert decide(blank, dot, **{**args, "partials_since_full": 60}, max_partials=60).kind == "full"
+    next_hour = {**args, "partials_since_full": 3, "now": T0 + timedelta(minutes=60)}
+    assert decide(blank, dot, **next_hour).kind == "full"
+    assert decide(blank, blank, **next_hour).kind == "full"
     idle = {**args, "now": T0 + MAX_IDLE}
     assert decide(blank, blank, **idle) == Refresh("full", (0, 0, *SIZE))
+
+
+def test_full_due_on_clock_boundaries():
+    hour = timedelta(hours=1)
+    assert not full_due(5, T0, T0 + timedelta(minutes=59), hour)
+    assert full_due(5, T0 + timedelta(minutes=59), T0 + timedelta(minutes=60), hour)
+    assert not full_due(0, T0, T0 + timedelta(hours=3), hour)
+    # Two-hour periods from midnight: 8–10, 10–12.
+    assert not full_due(5, T0, T0 + timedelta(minutes=59), timedelta(hours=2))
+    assert full_due(5, T0, T0 + timedelta(hours=1), timedelta(hours=2))
 
 
 def test_byte_aligned():
@@ -103,7 +116,7 @@ async def display(db):
     await screen_repo.create(db, ScreenCreate(name="home", priority=1))
     clock = Clock()
     panel = Display(
-        db, Selector(db, clock), FakeDriver(), min_refresh_seconds=60, max_partials=60, now=clock
+        db, Selector(db, clock), FakeDriver(), now=clock
     )
     return panel, clock
 
@@ -121,6 +134,22 @@ async def test_skips_screenshot_when_nothing_changed(display, shots):
     assert len(taken) == 2
     assert [kind for kind, _ in panel.driver.calls] == ["full", "partial"]
     assert panel.status().partials_since_full == 1
+
+
+async def test_full_on_the_hour_without_new_content(display, shots):
+    panel, clock = display
+    taken, queued = shots
+    await panel.update()
+    clock.now += timedelta(minutes=30)
+    queued.append(frame((0, 0, 3, 3)))
+    panel._shown_key = None  # the screen's HTML changed
+    assert (await panel.update()).kind == "partial"
+    clock.now += timedelta(minutes=30)
+    queued.append(frame((0, 0, 3, 3)))
+    assert (await panel.update()).kind == "full"
+    clock.now += timedelta(minutes=60)
+    queued.append(frame((0, 0, 3, 3)))
+    assert await panel.update() is None  # no partials since
 
 
 async def test_force_full(display, shots):
@@ -142,7 +171,6 @@ async def test_failed_refresh_is_retried_in_full(display, shots):
 
 async def test_loop_waits_and_wakes_on_poke(display, shots):
     panel, _ = display
-    panel.min_refresh_seconds = 3600
     updates = []
     original = panel.update
 
@@ -163,7 +191,6 @@ async def test_loop_waits_and_wakes_on_poke(display, shots):
 async def test_loop_survives_errors(display, shots):
     panel, _ = display
     panel.driver.fail = True
-    panel.min_refresh_seconds = 3600
     task = asyncio.create_task(panel.run())
     await asyncio.sleep(0.05)
     assert panel.status().error == "panel unplugged"
@@ -186,3 +213,15 @@ def test_refresh_api_with_mock_panel(tmp_path, monkeypatch):
         status = client.post("/api/display/refresh", params={"full": True}).json()
         assert status["panel"]["driver"] == "mock"
     assert (tmp_path / "display.png").exists()
+
+
+def test_app_starts_when_panel_fails(tmp_path, monkeypatch):
+    import app.main as main
+
+    def broken(settings):
+        raise ModuleNotFoundError("No module named 'gpiozero'")
+
+    monkeypatch.setattr(main, "open_driver", broken)
+    settings = Settings(data_dir=tmp_path, scheduler_enabled=False)
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/display").json()["panel"] is None

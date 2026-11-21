@@ -5,6 +5,7 @@ import contextlib
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from fastapi import FastAPI
 
@@ -36,6 +37,8 @@ from app.display.selection import Selector
 from app.llm import usage as llm_usage
 from app.runtime.scheduler import Runner, scheduler_loop
 
+log = logging.getLogger(__name__)
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -57,22 +60,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.db, settings, app.state.runner, app.state.oauth_callbacks
         )
         llm_usage.configure(app.state.db, settings.llm_prices)
-        scheduler = None
-        if settings.scheduler_enabled:
-            scheduler = asyncio.create_task(
-                scheduler_loop(app.state.runner, settings.scheduler_tick_seconds)
-            )
         app.state.display = None
         display_task = None
-        if driver := open_driver(settings):
+        try:
+            driver = open_driver(settings)
+        except Exception:
+            log.exception("e-ink panel unavailable (run deploy/setup-pi.sh); running without it")
+            driver = None
+        if driver:
             app.state.display = Display(
                 app.state.db,
                 app.state.selector,
                 driver,
-                min_refresh_seconds=settings.min_refresh_seconds,
-                max_partials=settings.display_max_partials,
+                full_refresh_every=timedelta(hours=settings.display_full_refresh_hours),
             )
             display_task = asyncio.create_task(app.state.display.run())
+        scheduler = None
+        if settings.scheduler_enabled:
+            scheduler = asyncio.create_task(
+                scheduler_loop(
+                    app.state.runner,
+                    settings.scheduler_tick_seconds,
+                    on_minute=app.state.display.poke if app.state.display else None,
+                )
+            )
         try:
             yield
         finally:

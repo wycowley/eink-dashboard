@@ -26,7 +26,7 @@ The panel is the **V2** (800x480). Driver: `backend/app/display/epd7in5_v2.py`, 
 | Mode | Time | Notes |
 | --- | --- | --- |
 | Full | ~4 s | Flashes. Clears ghosting. |
-| Partial | ~0.4 s | No flash; only changed pixels move. Ghosting builds up, so a full refresh runs every `EINK_DISPLAY_MAX_PARTIALS`. |
+| Partial | ~0.4 s | No flash; only changed pixels move. Ghosting builds up, so a full refresh runs on the hour (`EINK_DISPLAY_FULL_REFRESH_HOURS`) when there were partials since the last one. |
 | 4-gray | ~2.1 s | Full refresh only. Panels sold after Oct 2023. |
 
 **Black and white only.** A partial refresh needs both of the controller's 1-bit frame buffers, one for the old frame and one for the new. 4-gray mode uses both for the gray value, so it can't do partials ([V2 specification](https://files.waveshare.com/upload/6/60/7.5inch_e-Paper_V2_Specification.pdf), DTM1/DTM2 and the CDI LUT tables). Photos are dithered to black and white.
