@@ -8,6 +8,7 @@ from typing import Any
 import httpx2
 
 from app.auth import mcp as mcp_auth
+from app.auth import oauth, providers
 from app.db import automations, connections, secrets, state, tools
 from app.db.database import Database
 from app.llm.usage import Caller, calling_as
@@ -43,9 +44,29 @@ async def _connection(db: Database, tool: Tool) -> Connection | None:
     return connection
 
 
+async def _oauth_secrets(db: Database, tool: Tool, connection: Connection) -> dict[str, str]:
+    provider = providers.get(connection.provider)
+    if provider is None:
+        raise ToolError(f"{connection.display_name} uses a sign-in this dashboard no longer has")
+    if other := [n for n in tool.secrets if n != oauth.ACCESS_TOKEN]:
+        raise ToolError(f"a {provider.name} sign-in only provides {oauth.ACCESS_TOKEN}, not {other}")
+    try:
+        token = await oauth.access_token(db, connection, provider)
+    except oauth.ReauthNeeded:
+        raise ToolError(
+            f"{connection.display_name} needs you to sign in again. Reconnect it on the Connections page."
+        ) from None
+    except (oauth.OAuthError, oauth.NotConfigured, httpx2.HTTPError) as exc:
+        await connections.set_status(db, connection.id, "error", error=f"refresh failed: {exc}"[:300])
+        raise ToolError(f"couldn't refresh the {provider.name} sign-in: {type(exc).__name__}") from None
+    return {oauth.ACCESS_TOKEN: token}
+
+
 async def _load_secrets(db: Database, tool: Tool, connection: Connection | None) -> dict[str, str]:
     if connection is None:
         return {}
+    if connection.type == "oauth":
+        return await _oauth_secrets(db, tool, connection)
     stored = await secrets.get_for_connection(db, connection.id)
     missing = [name for name in tool.secrets if name not in stored]
     if missing:
@@ -146,7 +167,10 @@ async def call_tool(db: Database, tool_name: str, inputs: dict[str, Any]) -> Any
         message = _scrub(f"{type(exc).__name__}: {exc}", secret_values)
         if connection is not None:
             code = _status_code(exc)
-            if code in (401, 403):
+            if code == 403 and connection.type == "oauth":
+                # Usually a missing scope or an API not enabled, not a lost sign-in.
+                message += f" ({connection.display_name} may not have allowed this; sign in again with the access it needs)"
+            elif code in (401, 403):
                 await connections.set_status(
                     db, connection.id, "needs_reauth", error=f"rejected the key (HTTP {code})"
                 )
@@ -181,7 +205,7 @@ async def try_http(
         response = await http.send(config, inputs, secret_values, allowed_hosts=allowed_hosts)
     except Exception as exc:
         raise ToolError(_scrub(f"{type(exc).__name__}: {exc}", secret_values)) from None
-    if connection is not None and response.status in (401, 403):
+    if connection is not None and (response.status == 401 or (response.status == 403 and connection.type != "oauth")):
         await connections.set_status(
             db, connection.id, "needs_reauth", error=f"rejected the key (HTTP {response.status})"
         )

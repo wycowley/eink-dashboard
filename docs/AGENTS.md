@@ -1,6 +1,6 @@
 # Agents
 
-Design for the conversational agent. Status: **steps 1 to 5 and the API-key and MCP parts of step 7 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, read-only tools, calling the user's tools, the services layer, the change journal and undo, skill loading, and the `automations`, `layout` and `integrations` skills). OAuth for plain APIs and `show_on_display` are not.
+Design for the conversational agent. Status: **steps 1 to 5 and the API-key and MCP parts of step 7 of the [build order](#build-order) are built** (the loop, threads, streaming, usage recording, read-only tools, calling the user's tools, the services layer, the change journal and undo, skill loading, and the `automations`, `layout` and `integrations` skills), and OAuth sign-in to the project's providers. `show_on_display` is not.
 
 ## Summary
 
@@ -107,7 +107,7 @@ A few tools aren't data operations at all:
 | ---------------------------------- | ------------------------------------------------------------------------------------- |
 | `load_skill(name)`                 | Returns the skill's guide and adds its tools to the next request                      |
 | `request_api_key(service, secret_name, hosts, …)` | UI action: the chat shows a secure input and the turn waits. The model gets back `saved`, `approved`, `cancelled`, `timed_out` or `already_set` ([details](AUTHENTICATION.md#entering-an-api-key)) |
-| `start_oauth(provider)`            | UI action: sign-in button. The model gets back the connection status                  |
+| `start_oauth(provider, access)`    | UI action: sign-in card for one of the project's providers. The model gets back the connection, the access allowed, and how to use the token ([details](AUTHENTICATION.md#oauth-providers)) |
 
 ## Skills
 
@@ -123,7 +123,7 @@ A skill holds everything about its subject, reads and edits, so the tools sent o
 
 | Skill          | Guide covers                                                                            | Tools cover                                                  |
 | -------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `integrations` | Researching an API, HTTP tool definition, namespaces, secret naming, failures, MCP servers (OAuth later) | `list_integrations`, `get_tool`, `request_api_key`, `connect_mcp_server`, `try_http_request`, create/update/delete tool, `test_tool`, `undo_changes`, hosted `web_search` |
+| `integrations` | Researching an API, HTTP tool definition, namespaces, secret naming, failures, OAuth sign-in, MCP servers | `list_integrations`, `get_tool`, `request_api_key`, `start_oauth`, `connect_mcp_server`, `try_http_request`, create/update/delete tool, `test_tool`, `undo_changes`, hosted `web_search` |
 | `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | list, get, create, update, delete, run now, `undo_changes` |
 | `layout`       | 800×480 four-gray design rules, template rules, grid, conditions                        | screens, widgets, placements, `view_screen`, `undo_changes` |
 
@@ -262,7 +262,7 @@ A skill can carry provider-hosted tools (`Skill.hosted_tools`); `integrations` a
 4. Skill loading and the `automations` skill. **Done.** It can only use tools that exist (weather, `llm_transform`) until step 7.
 5. `layout` skill and `view_screen`. **Done.** Not yet tried against the live model. A built-in icon set is still to add.
 6. `show_on_display` and the takeover screen.
-7. `integrations` skill. **API keys done** (HTTP executor, host binding, key card in chat, Connections panel). **MCP done** (approval and sign-in cards, the relay, `connect_mcp_server`, the `mcp` executor). Next: Google OAuth, then generic OAuth.
+7. `integrations` skill. **API keys done** (HTTP executor, host binding, key card in chat, Connections panel). **MCP done** (approval and sign-in cards, the relay, `connect_mcp_server`, the `mcp` executor). **OAuth sign-in done** for the providers defined in code (`start_oauth`, token refresh, `access_token` in http tools). Next: Google builtins where responses need cleaning up (Gmail), a confirmation step for tools with side effects, and reconnecting from the Connections page.
 
 ## Not now
 

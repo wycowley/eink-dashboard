@@ -3,6 +3,7 @@
 from typing import Any
 from urllib.parse import urlsplit
 
+from app.auth import oauth
 from app.db import automations, connections, namespaces, tools
 from app.db.database import Database
 from app.models import HttpToolConfig, Namespace, NamespaceCreate, Tool, ToolCreate
@@ -104,12 +105,18 @@ async def check(db: Database, data: ToolCreate) -> None:
         raise InvalidTool(f"secret placeholders {undeclared} aren't listed in `secrets`")
     if unused := sorted(set(data.secrets) - used_secrets):
         raise InvalidTool(f"secrets {unused} are listed but never used in the request")
+    if data.secrets and connection.type == "oauth" and data.secrets != [oauth.ACCESS_TOKEN]:
+        raise InvalidTool(f"a sign-in connection only provides the secret {oauth.ACCESS_TOKEN!r}")
     if data.secrets:
         if "{" in urlsplit(config.url).netloc:
             raise InvalidTool("a tool that sends secrets can't have placeholders in the URL's host")
         host = http.host_of(config.url)
         if host not in connection.allowed_hosts:
             allowed = ", ".join(connection.allowed_hosts) or "none yet"
+            if connection.type == "oauth":
+                raise InvalidTool(
+                    f"{connection.display_name}'s sign-in may only be sent to: {allowed}; not to {host}"
+                )
             raise InvalidTool(
                 f"{connection.display_name}'s key may only be sent to: {allowed}; "
                 f"not to {host}. Ask the user for the key again with this host."

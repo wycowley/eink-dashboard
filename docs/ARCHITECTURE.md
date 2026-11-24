@@ -13,7 +13,7 @@ All components run on a single Raspberry Pi (≈2GB model).
 | Component             | Role                                                                                                                                          |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | E-ink display (~7.5") | Output device. Slow, low-power, refreshed sparingly.                                                                                          |
-| FastAPI web server    | Exposes the API, serves the Angular web app to the LAN, connects the data layer to the display.                                                     |
+| FastAPI web server    | Exposes the API, serves the Angular web app to the LAN, connects the data layer to the display.                                               |
 | Angular web app       | Lets users create and test screens, tools, and automations with agent help, see current state and what's on the display, and manage API keys. |
 | SQLite                | Stores users, screens, tools, automations, secrets, and dashboard state.                                                                      |
 | Process manager       | Runs automations on schedules and decides when to refresh the display.                                                                        |
@@ -42,7 +42,7 @@ Tools don't run on their own. Agents and automations call them.
 
 A trigger plus **one** tool call (an LLM transformation is a tool too). **Output always goes to dashboard state.** Inputs can read state with `{"$state": "<key>"}`.
 
-Triggers: `interval` (every N seconds), `manual`, or `on_change` (whenever one of the listed state keys gets a *different* value). Multi-step work is a chain of automations connected through state:
+Triggers: `interval` (every N seconds), `manual`, or `on_change` (whenever one of the listed state keys gets a _different_ value). Multi-step work is a chain of automations connected through state:
 
 ```
 fetch emails      every 5 min                      → email.latest
@@ -65,11 +65,11 @@ A screen is a canvas of **widgets**: small reusable templates that read state. E
 
 ## LLM usage
 
-| Where             | What it does                                       |
-| ----------------- | -------------------------------------------------- |
-| Agent             | One conversational loop with skills (integrations, automations, layout) that also calls the user's tools directly and can put an answer straight on the display. See [AGENTS.md](AGENTS.md) |
-| Automations       | Runtime summarization/transformation (`llm_transform`) |
-| LLM-as-a-judge    | Optional quality check on generated artifacts      |
+| Where          | What it does                                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent          | One conversational loop with skills (integrations, automations, layout) that also calls the user's tools directly and can put an answer straight on the display. See [AGENTS.md](AGENTS.md) |
+| Automations    | Runtime summarization/transformation (`llm_transform`)                                                                                                                                      |
+| LLM-as-a-judge | Optional quality check on generated artifacts                                                                                                                                               |
 
 Every LLM call is recorded with its tokens and cost.
 
@@ -92,6 +92,7 @@ Every LLM call is recorded with its tokens and cost.
 
 Gaps to close soon, before the stretch goals.
 
+- Support for images to be displayed - see best ways to store data in state moreso than just text, see how that is best handled in the agent. With that, potentially conditional things based on lists (what's changed within a list, something like that, rerun state changes on just that)
 - **Richer conditions for screens and widgets.** A condition is one state key compared once (`exists`, `truthy`, `eq`, `ne`, `gt`, `lt`), so it can't say "between 7 and 9 AM" or "weekdays only", and the agent fails when asked. Add `all` / `any` / `not` to combine conditions, `gte` / `lte` and `in`, and time-of-day ranges that can cross midnight (e.g. 22:00–06:00), using the existing `time.*` state. Then teach the `layout` skill to use them.
 - **Human in the loop for tools with side effects.** Tools that change things outside the dashboard (send an email, create an event, post to an API) carry a flag. Before running one, the agent's turn pauses and the chat shows what it is about to do, with Approve / Decline. It works like the key card: the turn waits, and the model gets back only the user's decision. Automations can't run flagged tools unattended unless the user allowed that when creating them. Needed before any `POST`/`PUT`/`DELETE` http tool or MCP tool with side effects. The card itself is built (`ask_user` with an approval card, see [AGENTS.md](AGENTS.md#asking-the-user)); the flag and the pause in the loop are not. MCP tools take the flag's default from their annotations: a tool without `readOnlyHint` counts as having side effects.
 - **Viewing the context window.** The backend already returns `context_tokens` and `suggest_new_thread` for each thread (nudge at 100,000 tokens), but the home page shows neither. Show how full the thread is in the agent panel, and suggest starting a new thread when it is large.

@@ -20,6 +20,7 @@ from app.tools.http import infer_schema, pick
 
 from .base import AgentTool, ToolContext
 from .mcp import CONNECT_MCP_SERVER
+from .oauth import START_OAUTH, describe as describe_sign_ins
 from .read import NoInput
 from .undo import UNDO_CHANGES
 
@@ -131,11 +132,12 @@ async def _list_integrations(ctx: ToolContext, data: NoInput) -> dict[str, Any]:
                 mode="json",
                 include={
                     "id", "provider", "display_name", "type", "status", "last_error",
-                    "last_ok_at", "secret_names", "allowed_hosts", "url",
+                    "last_ok_at", "secret_names", "allowed_hosts", "url", "scopes",
                 },
             )
             for c in all_connections
         ],
+        "sign_in_providers": describe_sign_ins(),
     }
 
 
@@ -262,9 +264,9 @@ INTEGRATION_TOOLS = [
     AgentTool(
         name="list_integrations",
         description=(
-            "List the user's services: each namespace with its tool names, and every "
-            "connection (status, which secrets are stored, hosts its keys may go to). "
-            "Never shows secret values."
+            "List the user's services: each namespace with its tool names, every "
+            "connection (status, which secrets are stored, hosts its keys may go to), and "
+            "the providers the user can sign in to with start_oauth. Never shows secret values."
         ),
         input_model=NoInput,
         handler=_list_integrations,
@@ -323,6 +325,7 @@ INTEGRATION_TOOLS = [
         input_model=TestToolInput,
         handler=_test_tool,
     ),
+    START_OAUTH,
     CONNECT_MCP_SERVER,
     UNDO_CHANGES,
 ]

@@ -31,9 +31,8 @@ Your changes apply immediately. The owner sees a list of what you changed \
 after each reply and can undo it, so don't ask for permission before each \
 step; ask only when the request is unclear.
 
-You can connect new services that use an API key (load the integrations \
-skill). Services that need a sign-in (Google, Spotify and so on) can't be \
-connected yet: say that is coming."""
+You can connect new services with an API key, a Google sign-in or an MCP \
+server (load the integrations skill)."""
 
 STEP_LIMIT = """
 

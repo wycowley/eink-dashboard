@@ -7,9 +7,9 @@ How the Pi gets and stores credentials for third-party services: API keys, OAuth
 | Type            | How the user connects                                   | Examples                                                                    |
 | --------------- | ------------------------------------------------------- | --------------------------------------------------------------------------- |
 | None            | nothing                                                 | Open-Meteo weather                                                          |
-| Secret URL      | paste a URL                                             | Google/Outlook calendar private iCal address                                |
+| Secret URL      | paste a URL                                             | Google calendar private iCal address                                        |
 | API key / token | paste a key in the web app                              | Todoist, Notion internal integration, Home Assistant, transit APIs          |
-| OAuth           | click "Sign in", approve, done                          | Google (Calendar, Gmail, Tasks), Microsoft, Spotify, Fitbit, Strava, GitHub |
+| OAuth           | click "Sign in", approve, done                          | Google (Calendar, Gmail, Tasks, Drive), Fitbit, Strava, GitHub              |
 | MCP             | "connect my Notion" → sign in if the server requires it | remote MCP servers (Notion, GitHub, Linear, …)                              |
 
 Prefer the simplest type that works.
@@ -114,9 +114,27 @@ Used on every OAuth sign-in:
 2. The Pi sends only its hash (`code_challenge`) in the sign-in link.
 3. When it exchanges the code, the Pi sends the original verifier, and the provider checks it against the hash.
 
-## OAuth apps
+## OAuth providers
 
-The project owns one OAuth app per provider (Google, Microsoft, Spotify, …). Each one registers the relay URL. Users never create their own OAuth credentials.
+**Built:** sign-in through the relay, token refresh, and http tools that send the access token. Not yet: Reconnect on the Connections page (the agent's `start_oauth` reconnects), health checks.
+
+The project owns one OAuth app per provider (only Google so far). Each one registers the relay URL. Users never create their own OAuth credentials.
+
+- **Providers are defined in code** (`auth/providers.py`), not SQLite: endpoints, the access the agent can ask for (by name, e.g. `calendar` → `calendar.readonly`), the API hosts the token may go to, PKCE, and extra sign-in parameters. Adding one means registering an app first, so the agent can never add or change a provider.
+- **Client ids and secrets are settings**, by provider id: `EINK_OAUTH_CLIENTS='{"google": {"client_id": "…", "client_secret": "…"}}'` in the Pi's `backend/.env`. A provider without one shows as unavailable to the agent.
+- **One connection per provider** (type `oauth`, `provider` = its id), named after the account (`Google (me@gmail.com)`). Its `scopes` are what the provider says it granted, and its `allowed_hosts` are the provider's API hosts.
+- **Tokens** are one secret, `oauth_tokens` (access token, refresh token, absolute expiry). Tools never see it: a tool on an `oauth` connection may only list the secret `access_token`, which the executor fills with a current token, refreshing it first (one refresh at a time per connection) if it expires within a minute.
+- **Asking for more access** signs in again with everything granted before plus the new scopes, and updates the same connection, so existing tools keep working.
+- **Failures:** a refused refresh (`invalid_grant`) → `needs_reauth`. A 401 from the API → `needs_reauth`. A 403 doesn't: on these APIs it usually means a missing scope or an API that isn't enabled.
+
+The flow (`start_oauth` in `agent/tools/oauth.py`, `auth/oauth.py`):
+
+1. The agent calls `start_oauth(provider, access)`. If the connection already has that access, it returns at once.
+2. The Pi builds the sign-in link: `redirect_uri` is the relay URL exactly, `state` carries the nonce and the web app's callback address, plus a PKCE challenge.
+3. The chat shows a sign-in card. Provider → relay → the Pi's `/oauth/callback`, which hands the code to the waiting turn by `state` and closes the card.
+4. The Pi exchanges the code (with the verifier and, where there is one, the client secret), reads the account name, and stores the tokens.
+
+Rules for every provider:
 
 - The client secret, where required, ships with every Pi (not committed to the repo), so PKCE is the real protection.
 - Providers without PKCE (Strava, possibly others) rely on the shared secret alone.
@@ -167,8 +185,6 @@ Starting list. Auth details are from memory, so verify before building.
 | Weather (Open-Meteo)            | none                                 | n/a         | Forecast                                    |
 | Calendar via iCal URL           | secret URL                           | n/a         | Read-only calendar, no OAuth                |
 | Google Calendar / Gmail / Tasks | OAuth                                | ✅          | Events, unread count, email summary, to-dos |
-| Microsoft (Outlook, To Do)      | OAuth                                | ✅          | Same, for school/work accounts              |
-| Spotify                         | OAuth                                | ✅          | Now playing, recently played                |
 | Fitbit                          | OAuth                                | ✅ (verify) | Sleep, steps                                |
 | Strava                          | OAuth                                | ❌ (verify) | Weekly mileage, last activity               |
 | GitHub                          | OAuth or MCP                         | verify      | Notifications, PRs                          |

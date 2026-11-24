@@ -81,6 +81,17 @@ async def set_allowed_hosts(db: Database, connection_id: str, hosts: list[str]) 
     )
 
 
+async def set_grant(
+    db: Database, connection_id: str, display_name: str, scopes: list[str], hosts: list[str]
+) -> None:
+    """What an OAuth sign-in granted."""
+    await db.execute(
+        "UPDATE connections SET display_name = ?, scopes = ?, allowed_hosts = ?, updated_at = ? "
+        "WHERE id = ?",
+        (display_name, to_json(scopes), to_json(hosts), now(), connection_id),
+    )
+
+
 async def list_all(db: Database) -> list[Connection]:
     rows = await db.fetchall("SELECT * FROM connections ORDER BY display_name")
     return [await _row_to_connection(db, r) for r in rows]

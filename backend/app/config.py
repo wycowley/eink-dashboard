@@ -19,6 +19,14 @@ class ModelPrice(BaseModel):
     output: float
 
 
+class OAuthClient(BaseModel):
+    """The project's OAuth app with one provider. The secret, where the provider needs
+    one, ships with the Pi's deploy config, never the repo."""
+
+    client_id: str
+    client_secret: str | None = None
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="EINK_", env_file=".env", extra="ignore")
 
@@ -53,6 +61,9 @@ class Settings(BaseSettings):
     agent_max_steps: int = 15
     # The OAuth relay page, every provider's redirect_uri. See relay/.
     oauth_relay_url: str = "https://eink-4a12c.web.app/"
+    # By provider id (see auth/providers.py), e.g.
+    # EINK_OAUTH_CLIENTS='{"google": {"client_id": "...", "client_secret": "..."}}'
+    oauth_clients: dict[str, OAuthClient] = {}
     # How long a turn waits for the user to answer a card in the chat.
     user_request_timeout_seconds: float = 900.0
     # Context size at which the web app suggests starting a new thread.
