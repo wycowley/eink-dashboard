@@ -22,7 +22,7 @@ async def create(db: Database, data: ConnectionCreate) -> Connection:
 async def ensure_api_key(db: Database, provider: str, display_name: str) -> Connection:
     """The provider's connection, created without hosts or secrets if it is new.
     Hosts are only added when the user approves them (`set_secret`)."""
-    existing = await connections.get_by_provider(db, provider)
+    existing = await connections.get_by_provider(db, provider, "api_key")
     if existing is not None:
         return existing
     return await connections.create(

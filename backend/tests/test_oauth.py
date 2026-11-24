@@ -18,6 +18,7 @@ from app.config import OAuthClient, Settings
 from app.db import connections, namespaces, secrets
 from app.models import NamespaceCreate, SignInRequest, ToolCreate
 from app.runtime import executor
+from app.services import connections as connection_service
 from app.services import tools as tool_service
 from app.services.errors import InvalidTool
 
@@ -182,6 +183,17 @@ async def test_already_connected_doesnt_ask(db, server):
     asked = []
     out = await _sign_in(db, asked)
     assert out["result"] == "already_connected" and asked == []
+
+
+async def test_a_key_connection_with_the_same_name_is_left_alone(db, server):
+    key = await connection_service.ensure_api_key(db, "fake", "Fake key")
+    first = await _sign_in(db)
+    again = await _sign_in(db)
+    assert again["result"] == "already_connected"
+    assert again["connection_id"] == first["connection_id"] != key.id
+    assert sorted(c.type for c in await connections.list_all(db)) == ["api_key", "oauth"]
+    # Asking for a key finds the key connection, not the sign-in.
+    assert (await connection_service.ensure_api_key(db, "fake", "Fake key")).id == key.id
 
 
 async def test_more_access_asks_again_and_keeps_the_connection(db, server):

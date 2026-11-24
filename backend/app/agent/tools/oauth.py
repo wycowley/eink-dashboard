@@ -60,9 +60,7 @@ async def _start(ctx: ToolContext, data: StartOAuthInput) -> dict[str, Any]:
         return {"result": "not_available", "error": f"This dashboard has no {provider.name} sign-in set up."}
     scopes = provider.scopes_for(data.access)
 
-    existing = await connections.get_by_provider(ctx.db, provider.id)
-    if existing is not None and existing.type != "oauth":
-        existing = None
+    existing = await connections.get_by_provider(ctx.db, provider.id, "oauth")
     if (
         existing is not None
         and existing.status == "connected"

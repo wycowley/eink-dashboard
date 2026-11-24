@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from app.models import Connection, ConnectionCreate, ConnectionStatus
+from app.models.connection import ConnectionType
 
 from .database import Database, from_json, new_id, now, to_json
 
@@ -52,10 +53,14 @@ async def get(db: Database, connection_id: str) -> Connection | None:
     return await _row_to_connection(db, row) if row else None
 
 
-async def get_by_provider(db: Database, provider: str) -> Connection | None:
-    """The oldest connection for `provider`."""
+async def get_by_provider(
+    db: Database, provider: str, type: ConnectionType | None = None
+) -> Connection | None:
+    """The oldest connection for `provider`, of `type` if given."""
     row = await db.fetchone(
-        "SELECT * FROM connections WHERE provider = ? ORDER BY created_at LIMIT 1", (provider,)
+        "SELECT * FROM connections WHERE provider = ? AND (? IS NULL OR type = ?) "
+        "ORDER BY created_at LIMIT 1",
+        (provider, type, type),
     )
     return await _row_to_connection(db, row) if row else None
 

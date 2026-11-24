@@ -161,8 +161,8 @@ async def complete(db: Database, pending: PendingSignIn, code: str) -> Connectio
     account = await _account_name(provider, body["access_token"])
     display_name = f"{provider.name} ({account})" if account else provider.name
 
-    connection = await connections.get_by_provider(db, provider.id)
-    if connection is None or connection.type != "oauth":
+    connection = await connections.get_by_provider(db, provider.id, "oauth")
+    if connection is None:
         connection = await connections.create(
             db, ConnectionCreate(type="oauth", provider=provider.id, display_name=display_name)
         )
