@@ -1,0 +1,17 @@
+.run {
+  margin-left: auto;
+}
+.run:disabled {
+  color: var(--muted);
+  cursor: default;
+  text-decoration: none;
+}
+.clip {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.clip.full {
+  display: block;
+}

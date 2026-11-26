@@ -1,0 +1,262 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(800px, 100%);
+}
+
+/* --- top bar --------------------------------------------------------------- */
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font-family: var(--font-title);
+  font-size: 26px;
+  font-weight: 500;
+  outline: none;
+}
+.title:hover,
+.title:focus-visible {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.shown {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.primary {
+  padding: 7px 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.primary:focus-visible,
+.link:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+}
+.switch {
+  appearance: none;
+  position: relative;
+  width: 30px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #fff;
+  transition: transform 150ms ease;
+}
+.switch:checked {
+  background: var(--accent);
+}
+.switch:checked::after {
+  transform: translateX(12px);
+}
+
+/* --- canvas ---------------------------------------------------------------- */
+
+.wrap {
+  position: relative;
+  aspect-ratio: 800 / 480;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  background: #fff;
+}
+.canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 800px;
+  height: 480px;
+  transform-origin: 0 0;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+}
+/* The grid shows while something is being placed. */
+.canvas.dragging {
+  background-image: radial-gradient(circle, rgb(0 0 0 / 0.18) 1px, transparent 1.2px);
+  background-size: 10px 10px;
+}
+.box {
+  position: absolute;
+  cursor: grab;
+}
+.box::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  outline: calc(1px * var(--inv)) dashed transparent;
+  transition: outline-color 120ms ease;
+}
+.canvas:hover .box::after,
+.box.conditional::after {
+  outline-color: rgb(0 0 0 / 0.25);
+}
+.box.selected::after {
+  outline: calc(1.5px * var(--inv)) solid var(--accent);
+}
+.canvas.dragging .box.selected {
+  cursor: grabbing;
+}
+.frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: transparent;
+}
+.tag {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: calc(4px * var(--inv));
+  padding: calc(2px * var(--inv)) calc(6px * var(--inv));
+  border-radius: calc(4px * var(--inv));
+  background: var(--accent);
+  color: #fff;
+  font-size: calc(11px * var(--inv));
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Boxes at the top edge show their tag inside. */
+.box.at-top .tag {
+  bottom: auto;
+  top: 0;
+  margin: 0;
+}
+.handle {
+  --size: calc(10px * var(--inv));
+  position: absolute;
+  z-index: 1;
+  width: var(--size);
+  height: var(--size);
+  border: calc(1.5px * var(--inv)) solid var(--accent);
+  border-radius: calc(2px * var(--inv));
+  background: #fff;
+}
+.handle.n,
+.handle.s {
+  left: calc(50% - var(--size) / 2);
+  cursor: ns-resize;
+}
+.handle.e,
+.handle.w {
+  top: calc(50% - var(--size) / 2);
+  cursor: ew-resize;
+}
+.handle.n,
+.handle.nw,
+.handle.ne {
+  top: calc(var(--size) / -2);
+}
+.handle.s,
+.handle.sw,
+.handle.se {
+  bottom: calc(var(--size) / -2);
+}
+.handle.w,
+.handle.nw,
+.handle.sw {
+  left: calc(var(--size) / -2);
+}
+.handle.e,
+.handle.ne,
+.handle.se {
+  right: calc(var(--size) / -2);
+}
+.handle.nw,
+.handle.se {
+  cursor: nwse-resize;
+}
+.handle.ne,
+.handle.sw {
+  cursor: nesw-resize;
+}
+.ghost {
+  position: absolute;
+  z-index: 10000;
+  border: calc(2px * var(--inv)) dashed var(--accent);
+  border-radius: calc(4px * var(--inv));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  pointer-events: none;
+}
+.hint {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  color: #6b6b66;
+  font-size: 22px;
+  pointer-events: none;
+}
+
+/* --- selection bar ----------------------------------------------------------- */
+
+.foot {
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 0 4px;
+  font-size: 13px;
+}
+.name {
+  font-weight: 600;
+}
+.muted {
+  color: var(--muted);
+}
+.condition {
+  flex-basis: 100%;
+}
+.warn {
+  color: var(--accent);
+  flex-basis: 100%;
+}
+.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link:hover {
+  text-decoration: underline;
+}

@@ -1,12 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { Connection } from '../../../core/models';
+import { humanize, since } from '../../../shared/relative-time';
 import { ConnectionView, ConnectionsStore } from './connections-store';
-
-/** `metro_next_trains` → "Metro next trains". */
-function humanize(name: string): string {
-  const words = name.replace(/_+/g, ' ').trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
 
 /** `wmata_api_key` → "API key". */
 function keyLabel(name: string): string {
@@ -45,7 +40,10 @@ export class ConnectionsPanel {
       case 'expiring':
         return { text: 'Needs reconnecting soon', tone: 'warn' };
       default:
-        return { text: c.last_ok_at ? `Working · last used ${since(c.last_ok_at)}` : 'Ready', tone: 'ok' };
+        return {
+          text: c.last_ok_at ? `Working · last used ${since(c.last_ok_at)}` : 'Ready',
+          tone: 'ok',
+        };
     }
   }
 
@@ -64,20 +62,15 @@ export class ConnectionsPanel {
     return this.editing() === `${connection.id}/${name}`;
   }
 
-  protected save(event: Event, connection: Connection, name: string, field: HTMLInputElement): void {
+  protected save(
+    event: Event,
+    connection: Connection,
+    name: string,
+    field: HTMLInputElement,
+  ): void {
     event.preventDefault();
     const value = field.value.trim();
     if (!value) return field.focus();
     this.store.setSecret(connection, name, value, () => this.editing.set(null));
   }
-}
-
-/** "just now", "5 min ago", "3 h ago", "2 days ago". */
-function since(iso: string): string {
-  const minutes = (Date.now() - new Date(iso).getTime()) / 60_000;
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${Math.floor(minutes)} min ago`;
-  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)} h ago`;
-  const days = Math.floor(minutes / (60 * 24));
-  return days === 1 ? 'yesterday' : `${days} days ago`;
 }

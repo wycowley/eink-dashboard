@@ -13,7 +13,7 @@ In dev, `ng serve` proxies `/api` and `/render` to the backend using [proxy.conf
 
 ## Routes
 
-- `/`: the user-facing app (empty for now).
+- `/`: the user-facing app: the display preview, the prompt, and a panel per navbar section (agent, screens, widgets, state, automations, tools, connections). "Edit layout" (on the preview or a screen row) swaps the preview for the layout editor and opens the widget catalog beside it.
 - `/admin`: a developer debug page, lazy-loaded. Live tables of state, automations, tools, connections and namespaces (click a row for its raw JSON, auto-refreshes every 3s), plus a request console for sending any request to `/api`.
 
 ## Layout
@@ -28,12 +28,16 @@ src/
       api/               ApiClient (the only code that uses HttpClient), ApiError, error interceptor
       models/            TypeScript mirrors of backend/app/models/
       services/          one per backend resource: AutomationsApi, ToolsApi, StateApi, ...
-    shared/              dumb, reusable UI (Badge, JsonView, screen-preview/) + Clock and the ago() formatter
+    shared/              dumb, reusable UI (Badge, JsonView, screen-preview/, widget-frame/) + Clock and time/name formatters
     features/
       home/              home.ts/.html/.css: layout shell (navbar, open panel, preview, prompt)
         display-store.ts what the display shows (status, poll, pin); provided by Home, shared by every section
         navbar/
+        panel.css        styles shared by the list panels
         screens-panel/   the panel + screens-store.ts, provided by the panel so it lives while it's open
+        state-panel/, automations-panel/, tools-panel/   one panel + its store each, like screens-panel
+        widgets-panel/   the widget catalog; drag a widget onto the preview or the editor
+        screen-editor/   the layout editor in the stage + layout-store.ts (catalog and the screen being edited), provided by Home
         agent-panel/     the streamed conversation + agent-store.ts, provided by Home since the prompt is always there
       admin/
         admin.ts         page shell (header, tabs, console)
@@ -45,7 +49,7 @@ src/
 
 ## Layering rules
 
-- Stores are per domain, not per page. A section's store lives in its folder and is provided by its component; it calls `DisplayStore.refresh()` when it changes what's showing. The exception is a store the page itself needs while the panel is closed (the agent's, behind the prompt), which Home provides. Don't grow one store for the whole page.
+- Stores are per domain, not per page. A section's store lives in its folder and is provided by its component; it calls `DisplayStore.refresh()` when it changes what's showing. The exception is a store the page itself needs while the panel is closed (the agent's, behind the prompt; the layout store, since the editor sits in the stage), which Home provides. Don't grow one store for the whole page.
 - Dependencies point one way: **components → feature store → `core/services` → `ApiClient` → `HttpClient`**. `ApiClient.stream()` uses `fetch` for server-sent events, which HttpClient can't read as they arrive. `core/models` can be imported anywhere.
 - Components never inject `HttpClient` or `ApiClient`, and never build `/api/...` URLs. Add a method to the resource's service in `core/services` instead.
 - Services return `Observable`s (RxJS stays in the HTTP layer). What templates read is held in **signals**, usually in a feature store.

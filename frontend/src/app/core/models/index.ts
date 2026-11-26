@@ -8,3 +8,4 @@ export * from './display';
 export * from './screen';
 export * from './agent';
 export * from './user-request';
+export * from './widget';

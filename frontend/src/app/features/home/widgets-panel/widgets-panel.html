@@ -1,0 +1,78 @@
+<div class="top">
+  <h2>Widgets</h2>
+  <button type="button" class="primary" (click)="layout.create()">New screen</button>
+</div>
+<p class="note lead">
+  @if (editingName(); as name) {
+    Drag a widget onto {{ name }}, or press Add.
+  } @else {
+    Drag a widget onto the screen to add it there.
+  }
+</p>
+
+@if (cards(); as cards) {
+  <ul class="list">
+    @for (card of cards; track card.widget.id) {
+      @let w = card.widget;
+      <li
+        class="card widget"
+        draggable="true"
+        (dragstart)="dragStart($event, w)"
+        (dragend)="dragEnd()"
+        (mouseleave)="confirming.set(null)"
+      >
+        <app-widget-frame
+          class="thumb"
+          [widgetId]="w.id"
+          [w]="w.default_w"
+          [h]="w.default_h"
+          [label]="w.name"
+          [version]="display.version()"
+          [style.width]="card.thumbWidth"
+        />
+        <div class="head">
+          <span class="name">{{ w.name }}</span>
+          @if (editingName()) {
+            <button
+              type="button"
+              class="link"
+              [attr.aria-label]="'Add ' + w.name"
+              (click)="layout.add(w)"
+            >
+              Add
+            </button>
+          }
+          @if (card.unused) {
+            @if (card.confirming) {
+              <button type="button" class="icon-button confirm" (click)="layout.deleteWidget(w)">
+                Delete
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="icon-button remove"
+                title="Delete"
+                [attr.aria-label]="'Delete ' + w.name"
+                (click)="confirming.set(w.id)"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 7h16 M10 11v6 M14 11v6 M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12 M9 7V4h6v3"
+                  />
+                </svg>
+              </button>
+            }
+          }
+        </div>
+        @if (w.description) {
+          <p class="note clip">{{ w.description }}</p>
+        }
+        <p class="note">{{ card.usedOn }}</p>
+      </li>
+    } @empty {
+      <li class="empty">
+        No widgets yet. Ask the agent for one, like “a clock with today’s date”.
+      </li>
+    }
+  </ul>
+}

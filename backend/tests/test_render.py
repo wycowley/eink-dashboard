@@ -174,3 +174,13 @@ async def test_measure_reads_text_and_content_size():
         pytest.skip("Chromium isn't installed")
     assert (measured["a"].text, measured["a"].width, measured["a"].height) == ("tall one", 100, 500)
     assert (measured["b"].text, measured["b"].height) == ("ok", 50)
+
+
+def test_renders_one_widget_at_a_size(client):
+    widget = _widget(client, "w", "<p>{{ width }}x{{ height }}</p>")
+    resp = client.get(f"/render/widgets/{widget}?w=300&h=90")
+    assert resp.status_code == 200
+    assert "<p>300x90</p>" in resp.text
+    assert "width: 300px; height: 90px" in resp.text
+    assert client.get(f"/render/widgets/{widget}?w=900").status_code == 422
+    assert client.get("/render/widgets/nope").status_code == 404

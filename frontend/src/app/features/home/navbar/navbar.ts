@@ -1,12 +1,7 @@
 import { Component, input, output, signal } from '@angular/core';
 
 export type NavSection =
-  | 'agent'
-  | 'screens'
-  | 'state'
-  | 'automations'
-  | 'tools'
-  | 'connections';
+  'agent' | 'screens' | 'widgets' | 'state' | 'automations' | 'tools' | 'connections';
 
 interface NavItem {
   key: NavSection;
@@ -22,6 +17,11 @@ const ITEMS: NavItem[] = [
     icon: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
   },
   { key: 'screens', label: 'Screens', icon: 'M3 5h18v12H3z M8 21h8 M12 17v4' },
+  {
+    key: 'widgets',
+    label: 'Widgets',
+    icon: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
+  },
   {
     key: 'state',
     label: 'State',

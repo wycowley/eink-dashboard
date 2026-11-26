@@ -7,3 +7,4 @@ export * from './tools-api';
 export * from './screens-api';
 export * from './display-api';
 export * from './threads-api';
+export * from './widgets-api';

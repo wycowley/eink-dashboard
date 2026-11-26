@@ -131,6 +131,7 @@ Built: `display/render.py` and the route in `api/render.py` (mounted at `/render
 - A widget can't be deleted while a screen places it.
 - Placements are edited one at a time (`db/placements.py`); replacing the whole layout is a separate operation. Updating a screen never touches its placements.
 
+- **Widget preview:** `GET /render/widgets/{widget_id}?w=&h=` renders one widget alone with current state at that size (default: its default size), for the catalog and the layout editor.
 - **Preview:** the web app (the built Angular app, served by the same FastAPI server) shows `/render/{screen_id}` in an iframe.
 - **Panel image:** `GET /render/{screen_id}.png` (`display/screenshot.py`) loads the same page in Chromium and returns a PNG reduced to the panel's gray levels (`EINK_PANEL_GRAY_LEVELS`, 2 or 4, default 2; the panel itself always gets 2). Each pixel goes to its nearest level so text edges stay sharp, except inside `<img>` elements, which are dithered so photos keep their shading. The display loop hands the 2-level image to the driver. 503 if Chromium isn't installed (`playwright install chromium`).
 - **Measuring:** `measure` loads the same page and reports each placement's visible text and content size, for the agent's screen summary ([AGENTS.md](AGENTS.md#seeing-a-screen)).

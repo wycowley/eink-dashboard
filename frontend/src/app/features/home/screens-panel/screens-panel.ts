@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, output, signal } from '@angular/core';
 import {
   CdkDrag,
   CdkDragDrop,
@@ -39,6 +39,10 @@ function triggerText(when: StateCondition): string {
 export class ScreensPanel {
   protected readonly store = inject(ScreensStore);
   protected readonly display = inject(DisplayStore);
+  /** Asks Home to open the layout editor on a screen. */
+  readonly edit = output<string>();
+  /** Asks Home for a new screen in the editor. */
+  readonly create = output<void>();
 
   protected readonly showDisabled = signal(false);
   /** The disabled screen whose delete button is asking for a second click. */
@@ -50,7 +54,11 @@ export class ScreensPanel {
       .map((s, i) => {
         const active = s.id === this.display.activeId();
         const role = s.rules.when ? triggerText(s.rules.when) : i === 0 ? 'Home screen' : '';
-        return { ...s, active, detail: active ? ['Showing', role].filter(Boolean).join(' · ') : role };
+        return {
+          ...s,
+          active,
+          detail: active ? ['Showing', role].filter(Boolean).join(' · ') : role,
+        };
       }),
   );
   protected readonly disabled = computed(() =>

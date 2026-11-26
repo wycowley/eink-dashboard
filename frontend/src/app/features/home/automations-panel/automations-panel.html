@@ -1,0 +1,83 @@
+<h2>Automations</h2>
+
+@if (rows(); as rows) {
+  <ul class="list">
+    @for (row of rows; track row.automation.id) {
+      @let a = row.automation;
+      <li class="card" [class.open]="row.open" (mouseleave)="confirming.set(null)">
+        <div class="head">
+          <button
+            type="button"
+            class="toggle-row"
+            [attr.aria-expanded]="row.open"
+            (click)="toggle(a.id)"
+          >
+            <span class="name">{{ a.name }}</span>
+            <span class="detail">{{ row.schedule }}</span>
+          </button>
+          <input
+            type="checkbox"
+            class="switch"
+            [checked]="a.enabled"
+            [attr.aria-label]="(a.enabled ? 'Pause ' : 'Resume ') + a.name"
+            [title]="a.enabled ? 'On' : 'Paused'"
+            (change)="store.setEnabled(a, $any($event.target).checked)"
+          />
+        </div>
+        <p class="status">
+          <span
+            class="dot"
+            [class.warn]="row.status.tone === 'warn'"
+            [class.off]="row.status.tone === 'off'"
+            aria-hidden="true"
+          ></span>
+          <span [class.warn]="row.status.tone === 'warn'">{{
+            row.running ? 'Running…' : row.status.text
+          }}</span>
+          <button type="button" class="link run" [disabled]="row.running" (click)="store.run(a)">
+            Run now
+          </button>
+        </p>
+        @if (row.error) {
+          <p class="note warn clip" [class.full]="row.open">{{ row.error }}</p>
+        }
+
+        @if (row.open) {
+          <div class="body" animate.enter="fade-in">
+            @if (a.description) {
+              <p class="note">{{ a.description }}</p>
+            }
+            <dl class="facts">
+              <dt>Uses</dt>
+              <dd>{{ row.tool }}</dd>
+              <dt>Saves to</dt>
+              <dd class="mono">{{ a.output_key }}</dd>
+            </dl>
+            @if (row.inputs) {
+              <pre class="code">{{ row.inputs }}</pre>
+            }
+            <div class="actions">
+              @if (row.confirming) {
+                <button type="button" class="link" (click)="store.remove(a)">
+                  Remove it for good
+                </button>
+                <button type="button" class="link quiet" (click)="confirming.set(null)">
+                  Keep
+                </button>
+              } @else {
+                <button type="button" class="link quiet" (click)="confirming.set(a.id)">
+                  Remove
+                </button>
+              }
+            </div>
+          </div>
+        }
+      </li>
+    } @empty {
+      <li class="empty">
+        Nothing runs on its own yet. Ask the agent, for example “check the weather every 30
+        minutes”.
+      </li>
+    }
+  </ul>
+}

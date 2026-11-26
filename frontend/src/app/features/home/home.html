@@ -8,22 +8,48 @@
   />
 }
 @if (section() === 'screens') {
-  <app-screens-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
+  <app-screens-panel
+    class="panel"
+    animate.enter="slide-in"
+    animate.leave="slide-out"
+    (edit)="editScreen($event)"
+    (create)="newScreen()"
+  />
+} @else if (section() === 'widgets') {
+  <app-widgets-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
+} @else if (section() === 'state') {
+  <app-state-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
+} @else if (section() === 'automations') {
+  <app-automations-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
+} @else if (section() === 'tools') {
+  <app-tools-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
 } @else if (section() === 'agent') {
   <app-agent-panel class="panel agent" animate.enter="slide-in" animate.leave="slide-out" />
 } @else if (section() === 'connections') {
   <app-connections-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
 }
 <main class="stage">
-  @if (display.activeId(); as id) {
+  @if (layout.editingId()) {
+    <app-screen-editor animate.enter="rise-in" />
+  } @else if (display.activeId(); as id) {
     <app-screen-preview
       #preview
       class="display"
       animate.enter="rise-in"
+      [class.dropping]="dropping()"
       [screenId]="id"
       [label]="display.activeName()"
       [version]="display.version()"
+      (dragover)="previewDragOver($event)"
+      (dragleave)="dropping.set(false)"
+      (drop)="previewDrop($event)"
     >
+      <button type="button" class="edit" (click)="editScreen(id)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" />
+        </svg>
+        Edit layout
+      </button>
       @if (dots().length > 1) {
         <nav class="dots" aria-label="Screens">
           @for (dot of dots(); track dot.id) {
@@ -41,7 +67,10 @@
       }
     </app-screen-preview>
   } @else if (display.empty()) {
-    <p class="placeholder" animate.enter="rise-in">No screens yet.</p>
+    <div class="placeholder" animate.enter="rise-in">
+      <p>No screens yet.</p>
+      <button type="button" class="new" (click)="newScreen()">Make one yourself</button>
+    </div>
   }
   @if (section() === 'agent') {
     <!-- Holds the prompt's place so the preview doesn't move. -->
@@ -53,7 +82,13 @@
       class="prompt"
       animate.enter="rise-in delayed"
       type="text"
-      [placeholder]="agent.busy() ? 'Working on it…' : agent.inThread() ? 'Reply…' : 'What should your display show?'"
+      [placeholder]="
+        agent.busy()
+          ? 'Working on it…'
+          : agent.inThread()
+            ? 'Reply…'
+            : 'What should your display show?'
+      "
       aria-label="Message the agent"
       (keydown.enter)="submit()"
     />

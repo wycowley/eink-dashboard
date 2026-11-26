@@ -1,0 +1,39 @@
+.top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-right: 8px;
+}
+.top h2 {
+  margin-bottom: 4px;
+}
+.lead {
+  padding: 0 8px 8px;
+}
+.widget {
+  gap: 6px;
+  cursor: grab;
+}
+.widget:active {
+  cursor: grabbing;
+}
+.thumb {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.head .name {
+  flex: 1;
+}
+.remove {
+  opacity: 0;
+}
+.widget:hover .remove,
+.widget:focus-within .remove {
+  opacity: 1;
+}
+.clip {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

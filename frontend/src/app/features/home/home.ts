@@ -11,19 +11,33 @@ import {
 import { ScreenPreview } from '../../shared/screen-preview/screen-preview';
 import { AgentPanel } from './agent-panel/agent-panel';
 import { AgentStore } from './agent-panel/agent-store';
+import { AutomationsPanel } from './automations-panel/automations-panel';
 import { ConnectionsPanel } from './connections-panel/connections-panel';
 import { DisplayStore } from './display-store';
 import { NavSection, Navbar } from './navbar/navbar';
+import { LayoutStore, PANEL_W, clampBox, snap } from './screen-editor/layout-store';
+import { ScreenEditor } from './screen-editor/screen-editor';
 import { ScreensPanel } from './screens-panel/screens-panel';
-
-/** Sections that have a panel so far. */
-const PANELS = new Set<NavSection>(['agent', 'screens', 'connections']);
+import { StatePanel } from './state-panel/state-panel';
+import { ToolsPanel } from './tools-panel/tools-panel';
+import { WidgetsPanel } from './widgets-panel/widgets-panel';
 
 /** Layout shell: the navbar, the open section's panel, the preview and the prompt. */
 @Component({
   selector: 'app-home',
-  imports: [ScreenPreview, Navbar, ScreensPanel, AgentPanel, ConnectionsPanel],
-  providers: [DisplayStore, AgentStore],
+  imports: [
+    ScreenPreview,
+    Navbar,
+    ScreensPanel,
+    WidgetsPanel,
+    StatePanel,
+    AutomationsPanel,
+    ToolsPanel,
+    AgentPanel,
+    ConnectionsPanel,
+    ScreenEditor,
+  ],
+  providers: [DisplayStore, AgentStore, LayoutStore],
   host: {
     '[class.panel-open]': 'section() !== null',
     '[class.agent-open]': "section() === 'agent'",
@@ -37,9 +51,12 @@ const PANELS = new Set<NavSection>(['agent', 'screens', 'connections']);
 export class Home {
   protected readonly display = inject(DisplayStore);
   protected readonly agent = inject(AgentStore);
+  protected readonly layout = inject(LayoutStore);
   private readonly injector = inject(Injector);
 
   protected readonly section = signal<NavSection | null>(null);
+  /** A catalog widget is over the preview. */
+  protected readonly dropping = signal(false);
 
   private readonly prompt = viewChild<ElementRef<HTMLInputElement>>('prompt');
   private readonly preview = viewChild('preview', { read: ElementRef<HTMLElement> });
@@ -56,7 +73,46 @@ export class Home {
   );
 
   protected openSection(section: NavSection): void {
-    this.setSection(section !== this.section() && PANELS.has(section) ? section : null);
+    this.setSection(section !== this.section() ? section : null);
+  }
+
+  /** Opens the editor with the catalog beside it. */
+  protected editScreen(screenId: string): void {
+    this.layout.edit(screenId);
+    this.setSection('widgets');
+  }
+
+  protected newScreen(): void {
+    this.layout.create();
+    this.setSection('widgets');
+  }
+
+  protected previewDragOver(event: DragEvent): void {
+    if (!this.layout.dragged()) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    this.dropping.set(true);
+  }
+
+  /** Adds the dragged widget where it was dropped, then opens the editor on it. */
+  protected previewDrop(event: DragEvent): void {
+    const widget = this.layout.dragged();
+    const screenId = this.display.activeId();
+    const el = this.preview()?.nativeElement;
+    this.dropping.set(false);
+    if (!widget || !screenId || !el) return;
+    event.preventDefault();
+    this.layout.dragged.set(null);
+    const rect = el.getBoundingClientRect();
+    const scale = rect.width / PANEL_W;
+    const box = clampBox({
+      x: snap((event.clientX - rect.left) / scale - widget.default_w / 2),
+      y: snap((event.clientY - rect.top) / scale - widget.default_h / 2),
+      w: widget.default_w,
+      h: widget.default_h,
+    });
+    this.layout.edit(screenId, () => this.layout.add(widget, box));
+    this.setSection('widgets');
   }
 
   protected submit(): void {
@@ -71,7 +127,8 @@ export class Home {
     const moves = (section === 'agent') !== (this.section() === 'agent');
     if (!moves) return this.section.set(section);
     const prompt = this.prompt()?.nativeElement.getBoundingClientRect();
-    if (section === 'agent' && prompt) this.promptSlot.set({ top: prompt.top, height: prompt.height });
+    if (section === 'agent' && prompt)
+      this.promptSlot.set({ top: prompt.top, height: prompt.height });
     this.glide(() => this.section.set(section));
   }
 

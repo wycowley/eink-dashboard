@@ -1,0 +1,89 @@
+<h2>State</h2>
+
+@if (rows(); as rows) {
+  @if ((store.entries()?.length ?? 0) > 6) {
+    <input
+      class="field filter"
+      type="search"
+      placeholder="Find a value"
+      aria-label="Find a value"
+      [value]="filter()"
+      (input)="filter.set($any($event.target).value)"
+    />
+  }
+  <ul class="list">
+    @for (row of rows; track row.key) {
+      <li class="card" [class.open]="row.open" (mouseleave)="confirming.set(null)">
+        <div class="head">
+          <button
+            type="button"
+            class="toggle-row"
+            [attr.aria-expanded]="row.open"
+            (click)="toggle(row.key)"
+          >
+            <span class="name mono">{{ row.key }}</span>
+            <span class="summary" [class.warn]="row.stale">{{ row.summary }}</span>
+          </button>
+        </div>
+        <p class="status">
+          @if (row.stale) {
+            <span class="dot warn" aria-hidden="true"></span>
+            <span class="warn">Out of date: what writes it is failing</span>
+          } @else {
+            <span>{{ row.meta }}</span>
+          }
+        </p>
+
+        @if (row.open) {
+          <div class="body" animate.enter="fade-in">
+            @if (row.editing) {
+              <form class="body" (submit)="save($event, row.key, field)">
+                <textarea
+                  #field
+                  class="code"
+                  rows="8"
+                  spellcheck="false"
+                  [value]="row.json"
+                ></textarea>
+                <div class="actions">
+                  <button type="submit" class="primary">Save</button>
+                  <button type="button" class="link quiet" (click)="editing.set(null)">
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            } @else {
+              <pre class="code">{{ row.json }}</pre>
+              <div class="actions">
+                <button type="button" class="link" (click)="editing.set(row.key)">Change</button>
+                @if (row.confirming) {
+                  <button type="button" class="link" (click)="store.remove(row.key)">
+                    Clear it for good
+                  </button>
+                  <button type="button" class="link quiet" (click)="confirming.set(null)">
+                    Keep
+                  </button>
+                } @else {
+                  <button type="button" class="link quiet" (click)="confirming.set(row.key)">
+                    Clear
+                  </button>
+                }
+              </div>
+            }
+            @if (row.error) {
+              <p class="note warn">{{ row.error }}</p>
+            }
+          </div>
+        }
+      </li>
+    } @empty {
+      <li class="empty">
+        @if (filter()) {
+          Nothing matches.
+        } @else {
+          Nothing here yet. Values appear as your automations run.
+        }
+      </li>
+    }
+  </ul>
+}

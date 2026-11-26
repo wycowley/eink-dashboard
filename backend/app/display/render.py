@@ -169,6 +169,18 @@ def render_page(
     return RenderedScreen(html=html, state=state, widgets=rendered)
 
 
+def render_widget_page(widget: Widget, state: dict[str, Any], width: int, height: int) -> str:
+    """One widget alone on a page its own size, for previews in the web app."""
+    content = render_widget(widget, state, width, height).html
+    body = (
+        f'<div class="placement" style="left:0;top:0;width:{width}px;height:{height}px">'
+        f'<template shadowrootmode="open">{_WIDGET_STYLE}{content}</template></div>'
+    )
+    return _PAGE.format(
+        title=escape(widget.name), csp=_CSP, width=width, height=height, body=body
+    )
+
+
 async def render_screen(db: Database, screen: Screen) -> RenderedScreen:
     widgets = await widget_repo.get_many(db, [p.widget_id for p in screen.placements])
     state = {entry.key: entry.value for entry in await state_repo.list_all(db)}

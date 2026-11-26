@@ -14,6 +14,11 @@ export interface Placement {
   z: number;
 }
 
+export type PlacementCreate = Omit<Placement, 'id'>;
+
+/** Only the fields that are set change; `when: null` removes the condition. */
+export type PlacementUpdate = Partial<PlacementCreate>;
+
 export interface ScreenRules {
   /** While true, the screen takes over the display. */
   when: StateCondition | null;
@@ -31,6 +36,18 @@ export interface Screen {
   created_at: string;
   updated_at: string;
 }
+
+export interface ScreenCreate {
+  name: string;
+  description?: string;
+  rules?: ScreenRules;
+  priority?: number;
+  enabled?: boolean;
+  placements?: PlacementCreate[];
+}
+
+/** Never touches placements. */
+export type ScreenUpdate = Partial<Omit<ScreenCreate, 'placements'>>;
 
 /** Ids top to bottom; enabled ones in knob order. */
 export interface ScreenOrder {

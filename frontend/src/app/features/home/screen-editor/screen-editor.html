@@ -1,0 +1,108 @@
+@if (layout.screen(); as screen) {
+  <header class="bar">
+    <input
+      #name
+      class="title"
+      aria-label="Screen name"
+      [value]="screen.name"
+      (blur)="rename(name)"
+      (keydown.enter)="name.blur()"
+    />
+    <label class="shown">
+      <input
+        type="checkbox"
+        class="switch"
+        [checked]="screen.enabled"
+        (change)="layout.setEnabled($any($event.target).checked)"
+      />
+      {{ screen.enabled ? 'On the display' : 'Hidden from the display' }}
+    </label>
+    <button type="button" class="primary" (click)="layout.close()">Done</button>
+  </header>
+}
+
+<div class="wrap" [style.--inv]="1 / scale()">
+  <div
+    #canvas
+    class="canvas"
+    tabindex="0"
+    role="application"
+    aria-label="Screen layout. Select a widget, then use the arrow keys to move it, Shift and arrows to resize, Delete to remove."
+    [class.dragging]="dragging()"
+    [style.transform]="'scale(' + scale() + ')'"
+    (pointerdown)="layout.selectedId.set(null)"
+    (pointermove)="pointerMove($event)"
+    (pointerup)="pointerUp()"
+    (pointercancel)="pointerUp()"
+    (keydown)="keydown($event)"
+    (dragover)="dragOver($event)"
+    (dragleave)="dragLeave($event)"
+    (drop)="dropped($event)"
+  >
+    @for (b of boxes(); track b.placement.id) {
+      <div
+        class="box"
+        [class.selected]="b.selected"
+        [class.conditional]="b.conditional"
+        [class.at-top]="b.atTop"
+        [style.left.px]="b.box.x"
+        [style.top.px]="b.box.y"
+        [style.width.px]="b.box.w"
+        [style.height.px]="b.box.h"
+        [style.z-index]="b.placement.z"
+        [title]="b.name"
+        (pointerdown)="grab($event, b.placement, 'move')"
+      >
+        <app-widget-frame
+          class="frame"
+          [widgetId]="b.placement.widget_id"
+          [w]="b.placement.w"
+          [h]="b.placement.h"
+          [label]="b.name"
+          [version]="display.version()"
+          [style.width.px]="b.placement.w"
+        />
+        @if (b.selected) {
+          <span class="tag">{{ b.name }}</span>
+          @for (handle of handles; track handle) {
+            <span
+              [class]="'handle ' + handle"
+              (pointerdown)="grab($event, b.placement, handle)"
+            ></span>
+          }
+        }
+      </div>
+    }
+    @if (ghost(); as g) {
+      <div
+        class="ghost"
+        [style.left.px]="g.x"
+        [style.top.px]="g.y"
+        [style.width.px]="g.w"
+        [style.height.px]="g.h"
+      ></div>
+    }
+    @if (layout.screen()?.placements?.length === 0 && !ghost()) {
+      <p class="hint">Drag a widget here from the catalog.</p>
+    }
+  </div>
+</div>
+
+<footer class="foot">
+  @if (selection(); as s) {
+    <span class="name">{{ s.name }}</span>
+    <span class="muted">{{ s.size }} {{ s.position }}</span>
+    <button type="button" class="link" (click)="layout.bringToFront(s.id)">Bring to front</button>
+    <button type="button" class="link" (click)="layout.remove(s.id)">Remove</button>
+    @if (s.condition) {
+      <span class="muted condition">{{ s.condition }}</span>
+    }
+  } @else {
+    <span class="muted"
+      >Drag a widget to move it, or a corner to resize. Hold Alt to skip the grid.</span
+    >
+  }
+  @if (layout.error(); as error) {
+    <span class="warn">{{ error }}</span>
+  }
+</footer>

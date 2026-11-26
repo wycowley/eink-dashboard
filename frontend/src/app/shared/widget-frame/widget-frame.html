@@ -1,0 +1,10 @@
+<!-- Scripts stay off, like the screen preview. -->
+<iframe
+  [src]="src()"
+  [title]="label()"
+  [style.width.px]="w()"
+  [style.height.px]="h()"
+  [style.transform]="'scale(' + scale() + ')'"
+  sandbox="allow-same-origin"
+  tabindex="-1"
+></iframe>

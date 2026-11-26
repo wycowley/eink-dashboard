@@ -130,10 +130,68 @@
   color: var(--muted);
 }
 .prompt:focus-visible {
-  box-shadow: var(--shadow-float), 0 0 0 1.5px var(--accent);
+  box-shadow:
+    var(--shadow-float),
+    0 0 0 1.5px var(--accent);
 }
 .placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   color: var(--muted);
+}
+.placeholder p {
+  margin: 0;
+}
+.new {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.edit {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.92);
+  /* The panel is always white, so this stays dark in both themes. */
+  color: #1c1a18;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.12);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.display:hover .edit,
+.edit:focus-visible {
+  opacity: 1;
+}
+.edit:hover {
+  color: #7b241c;
+}
+.edit svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.display.dropping {
+  box-shadow:
+    var(--shadow-float),
+    0 0 0 2px var(--accent);
 }
 
 .rise-in {
