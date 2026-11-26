@@ -1,7 +1,10 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { JsonSchemaProperty, Tool, ToolKind } from '../../../core/models';
+import { JsonSchemaProperty, Tool, ToolKind, providedSecrets } from '../../../core/models';
 import { humanize } from '../../../shared/relative-time';
 import { ToolsStore } from './tools-store';
+
+/** Groups with more tools than this start collapsed. */
+const COLLAPSE_OVER = 5;
 
 const KIND_TEXT: Record<ToolKind, string> = {
   builtin: 'Built in',
@@ -79,6 +82,8 @@ export class ToolsPanel {
   protected readonly store = inject(ToolsStore);
 
   protected readonly open = signal<string | null>(null);
+  /** Groups the user opened or closed; the rest follow COLLAPSE_OVER. */
+  private readonly expanded = signal<Record<string, boolean>>({});
 
   protected readonly groups = computed(() => {
     const tools = this.store.tools();
@@ -87,7 +92,8 @@ export class ToolsPanel {
     const results = this.store.results();
     const rows = tools.map((tool) => {
       const connection = tool.connection_id ? connections.get(tool.connection_id) : undefined;
-      const missing = tool.secrets.filter((s) => !connection?.secret_names.includes(s));
+      const provided = connection ? providedSecrets(connection) : [];
+      const missing = tool.secrets.filter((s) => !provided.includes(s));
       const required = new Set(tool.input_schema.required ?? []);
       const result = results[tool.id];
       return {
@@ -114,13 +120,18 @@ export class ToolsPanel {
     return [...byNamespace.entries()]
       .map(([id, rows]) => {
         const ns = this.store.namespaces().find((n) => n.id === id);
-        return { id, name: ns ? humanize(ns.name) : 'Other', rows };
+        const expanded = this.expanded()[id] ?? rows.length <= COLLAPSE_OVER;
+        return { id, name: ns ? humanize(ns.name) : 'Other', count: rows.length, expanded, rows };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
   });
 
   protected toggle(id: string): void {
     this.open.set(this.open() === id ? null : id);
+  }
+
+  protected toggleGroup(id: string, expanded: boolean): void {
+    this.expanded.update((all) => ({ ...all, [id]: !expanded }));
   }
 
   protected submit(event: Event, tool: Tool, fields: Field[]): void {

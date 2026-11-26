@@ -32,7 +32,10 @@
         }
 
         @if (view.tools.length) {
-          <p class="note">Used for {{ view.tools.map(t => humanize(t.name)).join(', ') }}</p>
+          @let used = uses(view);
+          <p class="note">
+            Used for {{ used.text }}@if (used.more) {… <button type="button" class="link" (click)="showUses(c.id)">{{ used.more }} more</button>}
+          </p>
         }
 
         <ul class="keys">

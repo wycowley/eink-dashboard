@@ -13,3 +13,32 @@
   gap: 10px;
   font-size: 14px;
 }
+.group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.group:hover {
+  color: var(--ink);
+}
+.group svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.25;
+  transition: transform 200ms ease;
+}
+.group[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.count {
+  font-weight: 500;
+  opacity: 0.7;
+}

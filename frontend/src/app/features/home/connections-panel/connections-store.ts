@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { ApiError } from '../../../core/api/api-error';
-import { Connection, Tool } from '../../../core/models';
+import { Connection, Tool, providedSecrets } from '../../../core/models';
 import { ConnectionsApi, ToolsApi } from '../../../core/services';
 
 export interface ConnectionView {
@@ -29,7 +29,8 @@ export class ConnectionsStore {
     return list.map((connection) => {
       const tools = this.tools().filter((t) => t.connection_id === connection.id);
       const needed = new Set(tools.flatMap((t) => t.secrets));
-      const missing = [...needed].filter((name) => !connection.secret_names.includes(name));
+      const provided = providedSecrets(connection);
+      const missing = [...needed].filter((name) => !provided.includes(name));
       return { connection, tools, missing };
     });
   });

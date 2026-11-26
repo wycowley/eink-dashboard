@@ -2,102 +2,116 @@
 
 @if (groups(); as groups) {
   @for (group of groups; track group.id) {
-    <h3>{{ group.name }}</h3>
-    <ul class="list">
-      @for (row of group.rows; track row.tool.id) {
-        @let t = row.tool;
-        <li class="card" [class.open]="row.open">
-          <div class="head">
-            <button
-              type="button"
-              class="toggle-row"
-              [attr.aria-expanded]="row.open"
-              (click)="toggle(t.id)"
-            >
-              <span class="name">{{ row.label }}</span>
-              <span class="detail clip" [class.full]="row.open">{{ t.description }}</span>
-            </button>
-          </div>
-          <p class="status">
-            <span>{{ row.kind }}</span>
-            @if (row.needs) {
-              <span class="warn">· {{ row.needs }}</span>
-            }
-          </p>
+    <h3>
+      <button
+        type="button"
+        class="group"
+        [attr.aria-expanded]="group.expanded"
+        [attr.aria-controls]="'tools-' + group.id"
+        (click)="toggleGroup(group.id, group.expanded)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        {{ group.name }}
+        <span class="count">{{ group.count }}</span>
+      </button>
+    </h3>
+    @if (group.expanded) {
+      <ul class="list" [id]="'tools-' + group.id" animate.enter="fade-in">
+        @for (row of group.rows; track row.tool.id) {
+          @let t = row.tool;
+          <li class="card" [class.open]="row.open">
+            <div class="head">
+              <button
+                type="button"
+                class="toggle-row"
+                [attr.aria-expanded]="row.open"
+                (click)="toggle(t.id)"
+              >
+                <span class="name">{{ row.label }}</span>
+                <span class="detail clip" [class.full]="row.open">{{ t.description }}</span>
+              </button>
+            </div>
+            <p class="status">
+              <span>{{ row.kind }}</span>
+              @if (row.needs) {
+                <span class="warn">· {{ row.needs }}</span>
+              }
+            </p>
 
-          @if (row.open) {
-            <form class="body" animate.enter="fade-in" (submit)="submit($event, t, row.fields)">
-              @for (field of row.fields; track field.name) {
-                @switch (field.control) {
-                  @case ('checkbox') {
-                    <label class="check">
-                      <input
-                        type="checkbox"
-                        class="switch"
-                        [name]="field.name"
-                        [checked]="field.checked"
-                      />
-                      {{ field.label }}
-                    </label>
-                  }
-                  @case ('select') {
-                    <label class="input">
-                      {{ field.label }}{{ field.required ? '' : ' (optional)' }}
-                      <select class="field" [name]="field.name">
-                        @for (option of field.options; track option) {
-                          <option [value]="option" [selected]="option === field.value">
-                            {{ option }}
-                          </option>
-                        }
-                      </select>
-                    </label>
-                  }
-                  @case ('json') {
-                    <label class="input">
-                      {{ field.label }}{{ field.required ? '' : ' (optional)' }}
-                      <textarea
-                        class="code"
-                        rows="3"
-                        spellcheck="false"
-                        [name]="field.name"
-                        [placeholder]="field.hint"
-                        [value]="field.value"
-                      ></textarea>
-                    </label>
-                  }
-                  @default {
-                    <label class="input">
-                      {{ field.label }}{{ field.required ? '' : ' (optional)' }}
-                      <input
-                        class="field"
-                        [type]="field.control"
-                        step="any"
-                        [name]="field.name"
-                        [required]="field.required"
-                        [placeholder]="field.hint"
-                        [value]="field.value"
-                      />
-                    </label>
+            @if (row.open) {
+              <form class="body" animate.enter="fade-in" (submit)="submit($event, t, row.fields)">
+                @for (field of row.fields; track field.name) {
+                  @switch (field.control) {
+                    @case ('checkbox') {
+                      <label class="check">
+                        <input
+                          type="checkbox"
+                          class="switch"
+                          [name]="field.name"
+                          [checked]="field.checked"
+                        />
+                        {{ field.label }}
+                      </label>
+                    }
+                    @case ('select') {
+                      <label class="input">
+                        {{ field.label }}{{ field.required ? '' : ' (optional)' }}
+                        <select class="field" [name]="field.name">
+                          @for (option of field.options; track option) {
+                            <option [value]="option" [selected]="option === field.value">
+                              {{ option }}
+                            </option>
+                          }
+                        </select>
+                      </label>
+                    }
+                    @case ('json') {
+                      <label class="input">
+                        {{ field.label }}{{ field.required ? '' : ' (optional)' }}
+                        <textarea
+                          class="code"
+                          rows="3"
+                          spellcheck="false"
+                          [name]="field.name"
+                          [placeholder]="field.hint"
+                          [value]="field.value"
+                        ></textarea>
+                      </label>
+                    }
+                    @default {
+                      <label class="input">
+                        {{ field.label }}{{ field.required ? '' : ' (optional)' }}
+                        <input
+                          class="field"
+                          [type]="field.control"
+                          step="any"
+                          [name]="field.name"
+                          [required]="field.required"
+                          [placeholder]="field.hint"
+                          [value]="field.value"
+                        />
+                      </label>
+                    }
                   }
                 }
-              }
-              <div class="actions">
-                <button type="submit" class="primary" [disabled]="row.trying">
-                  {{ row.trying ? 'Trying…' : 'Try it' }}
-                </button>
-                <span class="note">Nothing is saved.</span>
-              </div>
-              @if (row.output) {
-                <pre class="code" animate.enter="fade-in">{{ row.output }}</pre>
-              }
-              @if (row.error) {
-                <p class="note warn">{{ row.error }}</p>
-              }
-            </form>
-          }
-        </li>
-      }
-    </ul>
+                <div class="actions">
+                  <button type="submit" class="primary" [disabled]="row.trying">
+                    {{ row.trying ? 'Trying…' : 'Try it' }}
+                  </button>
+                  <span class="note">Nothing is saved.</span>
+                </div>
+                @if (row.output) {
+                  <pre class="code" animate.enter="fade-in">{{ row.output }}</pre>
+                }
+                @if (row.error) {
+                  <p class="note warn">{{ row.error }}</p>
+                }
+              </form>
+            }
+          </li>
+        }
+      </ul>
+    }
   } @empty {
     <p class="empty">No tools yet. Ask the agent to connect a service.</p>
   }

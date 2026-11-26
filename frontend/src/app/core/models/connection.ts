@@ -21,3 +21,14 @@ export interface Connection extends Required<ConnectionCreate> {
   created_at: string;
   updated_at: string;
 }
+
+/**
+ * Secret names a connection can give its tools. OAuth connections store one `oauth_tokens`
+ * secret and hand tools a fresh `access_token` from it.
+ */
+export function providedSecrets(connection: Connection): string[] {
+  const { type, secret_names } = connection;
+  return type === 'oauth' && secret_names.includes('oauth_tokens')
+    ? [...secret_names, 'access_token']
+    : secret_names;
+}

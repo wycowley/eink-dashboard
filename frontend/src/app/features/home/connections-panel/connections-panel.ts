@@ -11,6 +11,8 @@ function keyLabel(name: string): string {
   return humanize(name);
 }
 
+const USES_SHOWN = 5;
+
 /** Every connected service: whether it works, what uses it, and its keys (write-only). */
 @Component({
   selector: 'app-connections-panel',
@@ -25,6 +27,8 @@ export class ConnectionsPanel {
   protected readonly editing = signal<string | null>(null);
   /** The connection whose remove button is asking for a second click. */
   protected readonly confirming = signal<string | null>(null);
+  /** Connections whose full list of uses is showing. */
+  protected readonly showAllUses = signal<ReadonlySet<string>>(new Set());
 
   protected readonly keyLabel = keyLabel;
   protected readonly humanize = humanize;
@@ -47,11 +51,25 @@ export class ConnectionsPanel {
     }
   }
 
+  /** Signed-in connections keep tokens, not keys to paste, so only their missing ones show. */
   protected keys(view: ConnectionView): { name: string; saved: boolean }[] {
+    const signedIn = view.connection.type === 'oauth' || view.connection.type === 'mcp';
     return [
-      ...view.connection.secret_names.map((name) => ({ name, saved: true })),
+      ...(signedIn ? [] : view.connection.secret_names.map((name) => ({ name, saved: true }))),
       ...view.missing.map((name) => ({ name, saved: false })),
     ];
+  }
+
+  /** The first few uses, and how many more are hidden. */
+  protected uses(view: ConnectionView): { text: string; more: number } {
+    const names = view.tools.map((t) => humanize(t.name));
+    const all = this.showAllUses().has(view.connection.id);
+    const shown = all ? names : names.slice(0, USES_SHOWN);
+    return { text: shown.join(', '), more: names.length - shown.length };
+  }
+
+  protected showUses(id: string): void {
+    this.showAllUses.update((ids) => new Set(ids).add(id));
   }
 
   protected edit(connection: Connection, name: string): void {
