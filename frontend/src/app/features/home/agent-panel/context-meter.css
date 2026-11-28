@@ -1,0 +1,32 @@
+:host {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+:host svg {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+}
+:host circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+.track {
+  stroke: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.fill {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transition: stroke-dasharray 400ms ease;
+}
+:host(.full) {
+  color: var(--accent);
+}

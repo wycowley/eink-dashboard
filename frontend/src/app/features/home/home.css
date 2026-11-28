@@ -21,7 +21,7 @@
 }
 /* Leaves room for the prompt, which sits under it. */
 .panel.agent {
-  bottom: calc(100dvh - var(--prompt-top, 100dvh) + 12px);
+  bottom: calc(100dvh - var(--prompt-top, 100dvh) + 12px + var(--prompt-extra, 0px));
   overflow: visible;
 }
 .slide-in {
@@ -114,6 +114,12 @@
   box-shadow: var(--shadow-float);
   outline: none;
   caret-color: var(--accent);
+  display: block;
+  resize: none;
+  overflow-y: hidden;
+  line-height: 1.5;
+  /* Grows upward: the extra height is pulled back above it. */
+  margin-top: calc(-1 * var(--prompt-extra, 0px));
 }
 :host(.agent-open) .prompt {
   position: fixed;

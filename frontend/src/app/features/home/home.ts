@@ -43,6 +43,7 @@ import { WidgetsPanel } from './widgets-panel/widgets-panel';
     '[class.agent-open]': "section() === 'agent'",
     '[style.--prompt-top.px]': 'promptSlot()?.top',
     '[style.--prompt-height.px]': 'promptSlot()?.height',
+    '[style.--prompt-extra.px]': 'promptExtra()',
     '(window:resize)': 'measureSlot()',
   },
   templateUrl: './home.html',
@@ -58,12 +59,14 @@ export class Home {
   /** A catalog widget is over the preview. */
   protected readonly dropping = signal(false);
 
-  private readonly prompt = viewChild<ElementRef<HTMLInputElement>>('prompt');
+  private readonly prompt = viewChild<ElementRef<HTMLTextAreaElement>>('prompt');
   private readonly preview = viewChild('preview', { read: ElementRef<HTMLElement> });
   private readonly slot = viewChild<ElementRef<HTMLElement>>('slot');
 
   /** Where the prompt sat under the preview; in agent mode it stays at that height. */
   protected readonly promptSlot = signal<{ top: number; height: number } | null>(null);
+  /** How far the prompt has grown above its one-line height. */
+  protected readonly promptExtra = signal(0);
 
   protected readonly dots = computed(() =>
     (this.display.status()?.screens ?? []).map((s) => ({
@@ -121,14 +124,39 @@ export class Home {
     this.setSection('agent');
     this.agent.send(input.value);
     input.value = '';
+    this.fit();
+  }
+
+  protected onEnter(event: Event): void {
+    if ((event as KeyboardEvent).shiftKey) return;
+    event.preventDefault();
+    this.submit();
+  }
+
+  /** Sizes the prompt to its text, up to three lines. */
+  protected fit(): void {
+    const input = this.prompt()?.nativeElement;
+    if (!input) return;
+    input.style.height = '';
+    const base = input.offsetHeight;
+    const style = getComputedStyle(input);
+    const line = parseFloat(style.lineHeight);
+    const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    const max = line * 3 + padding;
+    const height = Math.min(input.scrollHeight, max);
+    input.style.height = `${height}px`;
+    input.style.overflowY = input.scrollHeight > max ? 'auto' : 'hidden';
+    this.promptExtra.set(height - base);
   }
 
   protected setSection(section: NavSection | null): void {
     const moves = (section === 'agent') !== (this.section() === 'agent');
     if (!moves) return this.section.set(section);
     const prompt = this.prompt()?.nativeElement.getBoundingClientRect();
-    if (section === 'agent' && prompt)
-      this.promptSlot.set({ top: prompt.top, height: prompt.height });
+    if (section === 'agent' && prompt) {
+      const extra = this.promptExtra();
+      this.promptSlot.set({ top: prompt.top + extra, height: prompt.height - extra });
+    }
     this.glide(() => this.section.set(section));
   }
 

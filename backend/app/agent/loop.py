@@ -1,13 +1,15 @@
 """One agent turn: call the model, run the tools it asks for, repeat until it answers."""
 
+import json
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
 from app.db import threads
 from app.db.database import Database
-from app.llm.client import LLMProvider
+from app.llm.client import LLMProvider, LLMResponse
 
-from .prompt import INSTRUCTIONS, STEP_LIMIT
+from .prompt import STEP_LIMIT, instructions
 from .skills import loaded_skills
 from .tools import AgentTool, ToolContext
 from .user_tools import UserTools
@@ -64,7 +66,9 @@ async def run_turn(
         # Rebuilt every step: a skill loaded in one step adds its tools to the next.
         by_name = {tool.name: tool for tool in tools}
         hosted: dict[str, dict[str, Any]] = {}
-        for skill in loaded_skills(history):
+        skills = loaded_skills(history)
+        step_ctx = replace(ctx, loaded_skills=frozenset(s.name for s in skills))
+        for skill in skills:
             by_name.update({tool.name: tool for tool in skill.tools})
             hosted.update({h["type"]: h for h in skill.hosted_tools})
         # What the model is told about each tool it may call.
@@ -73,15 +77,21 @@ async def run_turn(
             definitions += user_tools.definitions
 
         response = await llm.respond(
-            instructions=INSTRUCTIONS, input=list(history), tools=definitions, on_text=on_text
+            instructions=instructions([s.name for s in skills]),
+            input=list(history),
+            tools=definitions,
+            on_text=on_text,
         )
         await add(response.items)
+        await _emit_context(emit, response)
         for item in response.items:
             # Hosted tools ran on the provider's side; show them like any other.
             if item.get("type") == "web_search_call":
                 call_id = item.get("id", "")
+                query = (item.get("action") or {}).get("query")
+                arguments = json.dumps({"query": query}) if isinstance(query, str) else "{}"
                 await emit(
-                    {"type": "tool_call", "call_id": call_id, "name": "web_search", "arguments": "{}"}
+                    {"type": "tool_call", "call_id": call_id, "name": "web_search", "arguments": arguments}
                 )
                 ok = item.get("status") != "failed"
                 await emit({"type": "tool_result", "call_id": call_id, "ok": ok, "output": ""})
@@ -97,7 +107,7 @@ async def run_turn(
             )
             # User tools arrive with their namespace; agent tools have none.
             if name in by_name and not call.get("namespace"):
-                ok, output = await by_name[name].call(ctx, call["arguments"])
+                ok, output = await by_name[name].call(step_ctx, call["arguments"])
             elif user_tools and user_tools.has(name):
                 ok, output = await user_tools.call(name, call["arguments"])
             else:
@@ -106,7 +116,19 @@ async def run_turn(
             await emit({"type": "tool_result", "call_id": call_id, "ok": ok, "output": output})
         await add(outputs)
 
+    skills = [s.name for s in loaded_skills(history)]
     response = await llm.respond(
-        instructions=INSTRUCTIONS + STEP_LIMIT, input=list(history), tools=[], on_text=on_text
+        instructions=instructions(skills) + STEP_LIMIT,
+        input=list(history),
+        tools=[],
+        on_text=on_text,
     )
     await add(response.items)
+    await _emit_context(emit, response)
+
+
+async def _emit_context(emit: Emit, response: LLMResponse) -> None:
+    """How big the thread's context is after this call."""
+    tokens = response.usage.input_tokens + response.usage.output_tokens
+    if tokens:
+        await emit({"type": "context", "tokens": tokens})

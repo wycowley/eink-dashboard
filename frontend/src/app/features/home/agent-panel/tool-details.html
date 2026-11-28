@@ -1,0 +1,37 @@
+@if (input().length) {
+  <section>
+    <h4>Asked for</h4>
+    <ng-container *ngTemplateOutlet="tree; context: { $implicit: input() }" />
+  </section>
+}
+<section>
+  <h4>{{ failed() ? 'What went wrong' : 'Got back' }}</h4>
+  @if (result(); as result) {
+    @if (result.length) {
+      <ng-container *ngTemplateOutlet="tree; context: { $implicit: result }" />
+    } @else {
+      <p class="empty">Nothing</p>
+    }
+  } @else {
+    <p class="empty">Still working…</p>
+  }
+</section>
+
+<ng-template #tree let-lines>
+  <dl>
+    @for (line of lines; track $index) {
+      <div class="line" [class.group]="line.children">
+        @if (line.label) {
+          <dt>{{ line.label }}</dt>
+        } @else if (line.children) {
+          <dt class="bullet" aria-hidden="true">•</dt>
+        }
+        @if (line.children) {
+          <dd><ng-container *ngTemplateOutlet="tree; context: { $implicit: line.children }" /></dd>
+        } @else {
+          <dd [class.hidden]="line.hidden">{{ line.text }}</dd>
+        }
+      </div>
+    }
+  </dl>
+</ng-template>

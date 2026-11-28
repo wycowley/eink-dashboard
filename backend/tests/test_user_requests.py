@@ -98,7 +98,7 @@ def test_thread_detail_carries_the_card_kind():
         {
             "id": "t", "title": "", "created_at": "2026-11-19T00:00:00Z",
             "updated_at": "2026-11-19T00:00:00Z", "turns": [], "items": [], "usage": {},
-            "context_tokens": 0, "suggest_new_thread": False,
+            "context_tokens": 0, "suggest_new_thread": False, "context_nudge_tokens": 100,
             "pending_request": {"kind": "approval", "id": "r", "title": "T", "summary": "S"},
         }
     )

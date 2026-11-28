@@ -1,13 +1,16 @@
 import io
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.display.conditions import holds
+from app.display.selection import choose
 from app.display.screenshot import BrowserUnavailable, measure, to_panel_image
 from app.main import create_app
-from app.models import StateCondition
+from app.models import Screen, StateCondition
+from app.models.screen import ScreenRules
 
 
 @pytest.fixture
@@ -102,6 +105,47 @@ def test_conditions_on_a_missing_key():
     assert not holds(StateCondition(key="n", op="eq", value=None), state)
     assert holds(StateCondition(key="n", op="ne", value=5), state)
     assert not holds(StateCondition(key="n", op="gt", value=5), state)
+
+
+def test_condition_path():
+    state = {"inbox": {"messages": [{"unread": True}, {"unread": False}]}}
+    assert holds(StateCondition(key="inbox", path="messages.0.unread"), state)
+    assert not holds(StateCondition(key="inbox", path="messages.1.unread"), state)
+    assert holds(StateCondition(key="inbox", path="messages.-1.unread", op="eq", value=False), state)
+    assert not holds(StateCondition(key="inbox", path="messages.5.unread", op="exists"), state)
+    assert holds(StateCondition(key="inbox", path="messages.x", op="ne", value=1), state)
+
+
+def test_time_conditions():
+    now = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)
+    fresh = {"at": "2026-11-27T11:57:00Z"}
+    old = {"at": int((now - timedelta(minutes=10)).timestamp())}
+    within = StateCondition(key="at", op="within", value="5m")
+    older = StateCondition(key="at", op="older_than", value="5m")
+    assert holds(within, fresh, now) and not holds(older, fresh, now)
+    assert holds(older, old, now) and not holds(within, old, now)
+    assert not holds(within, {"at": "not a time"}, now)
+    assert not holds(within, {}, now)
+
+
+def test_time_condition_needs_a_duration():
+    with pytest.raises(ValueError):
+        StateCondition(key="at", op="within", value="soon")
+
+
+def test_time_trigger_selects_screen():
+    now = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)
+    home = Screen(id="home", name="Home", rules=ScreenRules(), created_at=now, updated_at=now)
+    mail = Screen(
+        id="mail",
+        name="Mail",
+        rules=ScreenRules(when=StateCondition(key="gmail", path="messages.0.date", op="within", value="5m")),
+        created_at=now,
+        updated_at=now,
+    )
+    state = {"gmail": {"messages": [{"date": "2026-11-27T11:58:00Z"}]}}
+    assert choose([home, mail], state, None, now).screen.id == "mail"
+    assert choose([home, mail], state, None, now + timedelta(minutes=5)).screen.id == "home"
 
 
 def _values(image):

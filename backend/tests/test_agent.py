@@ -224,8 +224,9 @@ async def weather(db, monkeypatch):
 async def test_user_tools_are_deferred_namespaces_with_tool_search(db):
     user_tools = await load_user_tools(db, timeout=5)
 
-    assert [s["type"] for s in user_tools.definitions] == ["namespace", "tool_search"]
-    namespace = user_tools.definitions[0]
+    assert [s["type"] for s in user_tools.definitions] == ["namespace"] * 3 + ["tool_search"]
+    assert [s["name"] for s in user_tools.definitions[:3]] == ["gmail", "rss", "weather"]
+    namespace = user_tools.definitions[2]
     assert namespace["name"] == "weather" and namespace["description"]
     (function,) = namespace["tools"]
     assert function["name"] == "weather" and function["defer_loading"] is True
@@ -265,7 +266,7 @@ async def test_agent_calls_a_user_tool_with_its_secrets(db, weather):
         user_tools=await load_user_tools(db, timeout=5),
     )
 
-    assert [t["type"] for t in llm.calls[0]["tools"]] == ["function", "namespace", "tool_search"]
+    assert [t["type"] for t in llm.calls[0]["tools"]] == ["function"] + ["namespace"] * 3 + ["tool_search"]
     assert weather.calls == [({"location": "Provo"}, {"weather_api_key": "wx-secret"})]
     result = next(e for e in events if e["type"] == "tool_result")
     assert result["ok"] and json.loads(result["output"])["temperature"] == 61
@@ -793,6 +794,26 @@ async def test_skill_tools_are_locked_until_loaded(db):
     llm = FakeLLM(text("Hi again."))
     await _skill_turn(db, llm, thread=thread)
     assert "create_automation" in _names(llm.calls[0])
+
+
+async def test_loaded_skills_are_named_and_not_reloaded(db):
+    llm = FakeLLM(call("load_skill", {"name": "automations"}, "c1"), text("Ready."))
+    thread, _, _ = await _skill_turn(db, llm)
+    assert "Already loaded" not in llm.calls[0]["instructions"]
+    assert "Already loaded in this thread" in llm.calls[1]["instructions"]
+
+    llm = FakeLLM(call("load_skill", {"name": "automations"}, "c2"), text("Ok."))
+    _, _, results = await _skill_turn(db, llm, thread=thread)
+    assert "automations" in llm.calls[0]["instructions"].rsplit("Already loaded", 1)[1]
+    assert results[0]["ok"] and "already loaded" in results[0]["output"]
+    assert "llm_transform" not in results[0]["output"]
+
+
+async def test_context_size_is_streamed(db):
+    response = text("Hi.")
+    response.usage = Usage(input_tokens=1200, output_tokens=30)
+    _, events = await _turn(db, FakeLLM(response))
+    assert {"type": "context", "tokens": 1230} in events
 
 
 async def test_unknown_skill(db):

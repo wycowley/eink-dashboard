@@ -1,13 +1,18 @@
 """Automations: a trigger plus one tool call whose result goes to dashboard state."""
 
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from .common import Model, Stored
 
 STATE_REF = "$state"
+TIME_REF = "$now"
+
+_OFFSET = re.compile(r"^(-?\d+)([mhdw])$")
+_UNITS = {"m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
 
 
 class IntervalSchedule(Model):
@@ -39,6 +44,67 @@ def state_ref(value: Any) -> str | None:
     return None
 
 
+class NowRef(Model):
+    """`{"$now": {...}}`: the run time, shifted by `offset`, then rounded down to `start_of`."""
+
+    offset: str | None = None  # e.g. "7d", "-2h", "30m", "1w"
+    start_of: Literal["hour", "day", "week", "month"] | None = None
+    format: Literal["iso", "date", "unix"] = "iso"
+
+    @field_validator("offset")
+    @classmethod
+    def _offset(cls, value: str | None) -> str | None:
+        if value is not None and not _OFFSET.match(value):
+            raise ValueError(f"offset {value!r} must look like 30m, -2h, 7d or 1w")
+        return value
+
+    def resolve(self, now: datetime) -> str | int:
+        at = now.astimezone()
+        if self.offset:
+            amount, unit = _OFFSET.match(self.offset).groups()  # type: ignore[union-attr]
+            at += timedelta(**{_UNITS[unit]: int(amount)})
+        if self.start_of:
+            at = at.replace(minute=0, second=0, microsecond=0)
+            if self.start_of != "hour":
+                at = at.replace(hour=0)
+            if self.start_of == "week":
+                at -= timedelta(days=at.weekday())  # Monday
+            elif self.start_of == "month":
+                at = at.replace(day=1)
+        else:
+            at = at.replace(microsecond=0)
+        if self.format == "date":
+            return at.date().isoformat()
+        if self.format == "unix":
+            return int(at.timestamp())
+        return at.isoformat()
+
+
+def now_ref(value: Any) -> NowRef | None:
+    """The parsed spec if `value` is `{"$now": {...}}`, else None. Raises on a bad spec."""
+    if isinstance(value, dict) and len(value) == 1 and TIME_REF in value:
+        spec = value[TIME_REF]
+        if not isinstance(spec, dict):
+            raise ValueError(f'"$now" takes an object like {{"offset": "7d"}}, got {spec!r}')
+        return NowRef.model_validate(spec)
+    return None
+
+
+def check_refs(value: Any) -> None:
+    """Raise ValueError for a malformed `$now` anywhere in `value`."""
+    try:
+        if now_ref(value) is not None:
+            return
+    except ValidationError as exc:
+        raise ValueError(f'bad "$now": {exc.errors()[0]["msg"]}') from None
+    if isinstance(value, dict):
+        for v in value.values():
+            check_refs(v)
+    elif isinstance(value, list):
+        for v in value:
+            check_refs(v)
+
+
 
 AutomationStatus = Literal["active", "blocked"]
 RunStatus = Literal["ok", "error", "timeout"]
@@ -49,10 +115,16 @@ class AutomationCreate(Model):
     description: str = ""
     schedule: Schedule
     tool: str
-    # Values at any depth may be {"$state": key}.
+    # Values at any depth may be {"$state": key} or {"$now": {...}}.
     inputs: dict[str, Any] = Field(default_factory=dict)
     output_key: str = Field(min_length=1)
     enabled: bool = True
+
+    @field_validator("inputs")
+    @classmethod
+    def _inputs(cls, value: dict[str, Any]) -> dict[str, Any]:
+        check_refs(value)
+        return value
 
     @model_validator(mode="after")
     def _no_self_trigger(self) -> "AutomationCreate":
@@ -71,6 +143,12 @@ class AutomationPatch(Model):
     inputs: dict[str, Any] | None = None
     output_key: str | None = None
     enabled: bool | None = None
+
+    @field_validator("inputs")
+    @classmethod
+    def _inputs(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        check_refs(value)
+        return value
 
 
 class Automation(AutomationCreate, Stored):

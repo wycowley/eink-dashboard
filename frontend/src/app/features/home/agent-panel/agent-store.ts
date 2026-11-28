@@ -16,8 +16,15 @@ export type RequestState = 'pending' | 'sending' | RequestResult;
 
 export type AgentPart =
   | { kind: 'text'; text: string }
-  /** `args` is the call's JSON arguments. */
-  | { kind: 'tool'; callId: string; name: string; args: string; state: 'running' | 'done' | 'failed' }
+  /** `args` is the call's JSON arguments; `output` what came back, once it has. */
+  | {
+      kind: 'tool';
+      callId: string;
+      name: string;
+      args: string;
+      output?: string;
+      state: 'running' | 'done' | 'failed';
+    }
   /** A card the turn waits on; a key `request` is partial when rebuilt from history. */
   | { kind: 'request'; request: UserRequest; state: RequestState; error?: string };
 
@@ -61,6 +68,11 @@ export class AgentStore {
   /** Recent threads, most recent first. Null until loaded. */
   readonly threads = signal<Thread[] | null>(null);
   readonly moreThreads = signal(false);
+
+  /** How full the thread's context is, and where a new thread is suggested. */
+  readonly contextTokens = signal(0);
+  readonly contextNudge = signal(100_000);
+  readonly suggestNewThread = computed(() => this.contextTokens() >= this.contextNudge());
 
   private nextId = 0;
   private turn?: Subscription;
@@ -147,6 +159,7 @@ export class AgentStore {
     this.threadId.set(null);
     this.title.set('');
     this.messages.set([]);
+    this.contextTokens.set(0);
     this.loadThreads();
   }
 
@@ -156,9 +169,11 @@ export class AgentStore {
     this.threadId.set(thread.id);
     this.title.set(thread.title);
     this.messages.set([]);
+    this.contextTokens.set(0);
     this.threadsApi.get(thread.id).subscribe((detail) => {
       if (this.threadId() !== thread.id) return;
       this.messages.set(this.fromDetail(detail));
+      this.setContext(detail);
       if (running(detail)) this.watch(thread.id);
     });
   }
@@ -174,8 +189,14 @@ export class AgentStore {
       .subscribe((detail) => {
         if (this.threadId() !== threadId) return;
         this.messages.set(this.fromDetail(detail));
+        this.setContext(detail);
         this.display.refresh();
       });
+  }
+
+  private setContext(detail: ThreadDetail): void {
+    this.contextTokens.set(detail.context_tokens);
+    this.contextNudge.set(detail.context_nudge_tokens);
   }
 
   loadThreads(): void {
@@ -222,7 +243,14 @@ export class AgentStore {
           const part = secretPart(item, outputs.get(item['call_id']));
           if (part) parts.push(part);
         } else if (item['type'] === 'web_search_call') {
-          parts.push({ kind: 'tool', callId: String(item['id']), name: 'web_search', args: '{}', state: 'done' });
+          parts.push({
+            kind: 'tool',
+            callId: String(item['id']),
+            name: 'web_search',
+            args: webSearchArgs(item),
+            output: '',
+            state: item['status'] === 'failed' ? 'failed' : 'done',
+          });
         } else if (item['type'] === 'function_call') {
           const callId = String(item['call_id']);
           parts.push({
@@ -230,7 +258,14 @@ export class AgentStore {
             callId,
             name: String(item['name']),
             args: String(item['arguments'] ?? '{}'),
-            state: outputs.has(callId) ? 'done' : turn.status === 'running' ? 'running' : 'failed',
+            output: outputs.get(callId),
+            state: !outputs.has(callId)
+              ? turn.status === 'running'
+                ? 'running'
+                : 'failed'
+              : failedOutput(outputs.get(callId)!)
+                ? 'failed'
+                : 'done',
           });
         } else if (item['role'] === 'assistant') {
           const text = messageText(item['content']);
@@ -292,10 +327,12 @@ export class AgentStore {
         return this.patch(id, (m) => ({
           parts: m.parts.map((p) =>
             p.kind === 'tool' && p.callId === event.call_id
-              ? { ...p, state: event.ok ? 'done' : 'failed' }
+              ? { ...p, output: event.output, state: event.ok ? 'done' : 'failed' }
               : p,
           ),
         }));
+      case 'context':
+        return this.contextTokens.set(event.tokens);
       case 'user_request':
         return this.patch(id, (m) => ({
           parts: [...m.parts, { kind: 'request', request: event.request, state: 'pending' }],
@@ -336,6 +373,17 @@ export class AgentStore {
 
 function running(detail: ThreadDetail): boolean {
   return detail.turns.at(-1)?.status === 'running';
+}
+
+/** The query of a hosted web search, when the provider reported it. */
+function webSearchArgs(item: Record<string, unknown>): string {
+  const action = item['action'] as { query?: unknown } | undefined;
+  return typeof action?.query === 'string' ? JSON.stringify({ query: action.query }) : '{}';
+}
+
+/** Stored outputs don't keep `ok`; these are how failures read. */
+function failedOutput(output: string): boolean {
+  return /^(invalid arguments: |no tool named |[A-Z]\w*(Error|Exception): )/.test(output);
 }
 
 /** How a finished key request ended, from history. */

@@ -1,10 +1,12 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { UserRequest } from '../../../core/models';
-import { AgentPart, AgentStore, RequestState, SECRET_TOOL } from './agent-store';
+import { AgentMessage, AgentPart, AgentStore, RequestState, SECRET_TOOL } from './agent-store';
 import { ApprovalCard } from './approval-card';
+import { ContextMeter } from './context-meter';
 import { SignInCard } from './sign-in-card';
 import { MarkdownPipe } from './markdown';
 import { SecretCard } from './secret-card';
+import { ToolDetails } from './tool-details';
 import { NgTemplateOutlet } from '@angular/common';
 
 /** Steps drawn their own way. */
@@ -21,12 +23,29 @@ const TOOL_LABELS: Record<string, string> = {
 /** The conversation, streamed straight onto the page. The prompt belongs to Home. */
 @Component({
   selector: 'app-agent-panel',
-  imports: [ApprovalCard, MarkdownPipe, NgTemplateOutlet, SecretCard, SignInCard],
+  imports: [ApprovalCard, ContextMeter, MarkdownPipe, NgTemplateOutlet, SecretCard, SignInCard, ToolDetails],
   templateUrl: './agent-panel.html',
   styleUrl: './agent-panel.css',
 })
 export class AgentPanel {
   protected readonly store = inject(AgentStore);
+
+  /** Steps whose details are open, by message and call id. */
+  private readonly open = signal(new Set<string>());
+
+
+  protected isOpen(message: AgentMessage, part: AgentPart & { kind: 'tool' }): boolean {
+    return this.open().has(`${message.id}:${part.callId}`);
+  }
+
+  protected toggle(message: AgentMessage, part: AgentPart & { kind: 'tool' }): void {
+    const key = `${message.id}:${part.callId}`;
+    this.open.update((open) => {
+      const next = new Set(open);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }
 
   constructor() {
     if (!this.store.inThread()) this.store.loadThreads();

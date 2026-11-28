@@ -18,11 +18,14 @@ const OP_TEXT: Record<StateCondition['op'], string> = {
   ne: 'is not',
   gt: 'is above',
   lt: 'is below',
+  within: 'is within the last',
+  older_than: 'is older than',
 };
 
 function triggerText(when: StateCondition): string {
   const value = when.op === 'exists' || when.op === 'truthy' ? '' : ` ${String(when.value)}`;
-  return `Takes over when ${when.key} ${OP_TEXT[when.op]}${value}`;
+  const target = when.path ? `${when.key}.${when.path}` : when.key;
+  return `Takes over when ${target} ${OP_TEXT[when.op]}${value}`;
 }
 
 /**

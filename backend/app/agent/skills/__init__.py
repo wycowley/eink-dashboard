@@ -67,6 +67,8 @@ class LoadSkillInput(Model):
 async def _load_skill(ctx: ToolContext, data: LoadSkillInput) -> str:
     if data.name not in SKILLS:
         raise ValueError(f"no skill named {data.name!r}; choose from {list(SKILLS)}")
+    if data.name in ctx.loaded_skills:
+        return f"The {data.name} skill is already loaded; its guide is earlier in this conversation."
     return SKILLS[data.name].guide
 
 
@@ -74,7 +76,7 @@ LOAD_SKILL = AgentTool(
     name="load_skill",
     description=(
         "Load a skill before doing that kind of work. Returns its guide and gives you "
-        "its tools from your next step on."
+        "its tools from your next step on. A loaded skill stays loaded for the whole thread."
     ),
     input_model=LoadSkillInput,
     handler=_load_skill,

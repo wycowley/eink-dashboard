@@ -68,6 +68,7 @@ async def get_thread(
         usage=await llm_calls.thread_totals(db, thread_id),
         context_tokens=context_tokens,
         suggest_new_thread=context_tokens >= settings.agent_context_nudge_tokens,
+        context_nudge_tokens=settings.agent_context_nudge_tokens,
         pending_request=manager.pending_request(thread_id),
     )
 
@@ -86,7 +87,8 @@ def _sse(event: dict[str, Any]) -> str:
 @router.post("/{thread_id}/turns")
 async def create_turn(db: DB, turns: Turns, thread_id: str, data: TurnCreate) -> StreamingResponse:
     """Send a message. Streams `text/event-stream` events until the turn ends:
-    `turn_started`, `text` (delta), `tool_call`, `tool_result`, `user_request`,
+    `turn_started`, `text` (delta), `tool_call`, `tool_result`, `context` (tokens after
+    each model call), `user_request`,
     `user_request_closed`, `turn_finished` (status, error, usage, changes). The turn
     keeps running if the client disconnects."""
     found(await threads.get(db, thread_id), "thread", thread_id)

@@ -1,9 +1,11 @@
 """on_change automations."""
 
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.config import Settings
 from app.db import automations, state
@@ -76,6 +78,40 @@ async def test_resolve_inputs_nested(db):
     assert await resolve_inputs(db, {"$state": "a", "b": 1}) == {"$state": "a", "b": 1}
     with pytest.raises(ToolError, match="isn't set yet"):
         await resolve_inputs(db, {"x": {"$state": "missing"}})
+
+
+async def test_resolve_now(db):
+    at = datetime(2026, 11, 27, 9, 30, 15, 123, tzinfo=timezone(timedelta(hours=-7)))  # a Friday
+    inputs = {
+        "now": {"$now": {}},
+        "week": {"$now": {"offset": "7d"}},
+        "nested": [{"$now": {"offset": "-2h", "start_of": "hour"}}],
+        "monday": {"$now": {"start_of": "week", "format": "date"}},
+        "month": {"$now": {"offset": "1w", "start_of": "month", "format": "date"}},
+        "unix": {"$now": {"offset": "30m", "format": "unix"}},
+    }
+    resolved = await resolve_inputs(db, inputs, at=at)
+    local = at.astimezone()
+    assert resolved["now"] == local.replace(microsecond=0).isoformat()
+    assert resolved["week"] == (local + timedelta(days=7)).replace(microsecond=0).isoformat()
+    two_ago = (local - timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+    assert resolved["nested"] == [two_ago.isoformat()]
+    assert resolved["monday"] == (local - timedelta(days=local.weekday())).date().isoformat()
+    assert resolved["month"] == (local + timedelta(weeks=1)).date().replace(day=1).isoformat()
+    assert resolved["unix"] == int(at.timestamp()) + 1800
+    assert await resolve_inputs(db, {"$now": {}, "b": 1}) == {"$now": {}, "b": 1}
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [{"offset": "7 days"}, {"start_of": "year"}, {"format": "rfc"}, {"extra": 1}, "7d"],
+)
+def test_bad_now_rejected(spec):
+    with pytest.raises(ValidationError, match="now"):
+        AutomationCreate(
+            name="x", schedule={"kind": "manual"}, tool="t",
+            inputs={"a": [{"$now": spec}]}, output_key="k",
+        )
 
 
 async def test_change_triggers_downstream_and_same_value_does_not(chain_db, fakes):

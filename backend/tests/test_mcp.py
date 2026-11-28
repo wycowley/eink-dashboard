@@ -185,6 +185,34 @@ async def test_connect_saves_the_tools_and_they_run(db, fake):
     assert add.input_schema["properties"]["a"]["type"] == "integer"
 
 
+async def test_list_integrations_counts_mcp_tools_instead_of_listing_them(db, fake):
+    from app.agent.tools.integrations import INTEGRATION_TOOLS
+    from app.models import NamespaceCreate, ToolCreate
+    from app.services import tools as tool_service
+
+    async with fake():
+        await _connect(_ctx(db, []))
+    ns = await tool_service.create_namespace(db, NamespaceCreate(name="bus", description="Buses"))
+    await tool_service.create(
+        db,
+        ToolCreate(
+            name="bus_times", description="Bus times.", kind="http", namespace_id=ns.id,
+            input_schema={"type": "object", "properties": {}},
+            config={"url": "https://bus.test/times"},
+        ),
+    )
+
+    list_tool = next(t for t in INTEGRATION_TOOLS if t.name == "list_integrations")
+    ok, output = await list_tool.call(_ctx(db, []), "{}")
+    assert ok, output
+    services = {s["namespace"]: s for s in json.loads(output)["services"]}
+    assert services["fake"] == {
+        "namespace": "fake", "description": services["fake"]["description"],
+        "kind": "mcp", "connection": "Fake Notes", "tool_count": 2,
+    }
+    assert services["bus"]["tools"] == ["bus_times"] and services["bus"]["kind"] == "http"
+
+
 async def test_reconnect_syncs_without_asking(db, fake):
     async with fake():
         await _connect(_ctx(db, []))

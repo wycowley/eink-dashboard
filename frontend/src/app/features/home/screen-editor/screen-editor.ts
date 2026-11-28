@@ -33,11 +33,14 @@ const OP_TEXT: Record<StateCondition['op'], string> = {
   ne: 'is not',
   gt: 'is above',
   lt: 'is below',
+  within: 'is within the last',
+  older_than: 'is older than',
 };
 
 function conditionText(when: StateCondition): string {
   const value = when.op === 'exists' || when.op === 'truthy' ? '' : ` ${String(when.value)}`;
-  return `Only shown when ${when.key} ${OP_TEXT[when.op]}${value}`;
+  const target = when.path ? `${when.key}.${when.path}` : when.key;
+  return `Only shown when ${target} ${OP_TEXT[when.op]}${value}`;
 }
 
 /** Moves the edges `grip` holds by (dx, dy) panel pixels, keeping the box on the panel. */

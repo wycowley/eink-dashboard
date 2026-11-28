@@ -41,6 +41,8 @@ class ToolContext:
     relay_url: str | None = None
     origin: str | None = None
     oauth_callbacks: OAuthCallbacks | None = None
+    # Skills the thread has loaded so far; set by the loop each step.
+    loaded_skills: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

@@ -12,9 +12,10 @@ MAX_TEXT_CHARS = 200
 
 
 def _condition(condition: StateCondition) -> str:
+    target = f"{condition.key}.{condition.path}" if condition.path else condition.key
     if condition.op in ("exists", "truthy"):
-        return f"{condition.key} {'exists' if condition.op == 'exists' else 'is truthy'}"
-    return f"{condition.key} {condition.op} {condition.value!r}"
+        return f"{target} {'exists' if condition.op == 'exists' else 'is truthy'}"
+    return f"{target} {condition.op} {condition.value!r}"
 
 
 def _trigger(screen: Screen) -> str:

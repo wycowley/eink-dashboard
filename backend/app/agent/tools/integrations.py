@@ -106,25 +106,32 @@ class TestToolInput(Model):
     inputs: dict[str, Any] = Field(default_factory=dict)
 
 
+def _one_or_list(values: list[Any]) -> Any:
+    unique = sorted({v for v in values if v is not None})
+    return unique[0] if len(unique) == 1 else unique or None
+
+
+def _describe_service(ns: Any, ns_tools: list[Any], connection_names: dict[str, str]) -> dict[str, Any]:
+    out = {
+        "namespace": ns.name,
+        "description": ns.description,
+        "kind": _one_or_list([t.kind for t in ns_tools]),
+        "connection": _one_or_list([connection_names.get(t.connection_id) for t in ns_tools]),
+        "tool_count": len(ns_tools),
+    }
+    # MCP tools are found with tool_search; listing them all would flood the context.
+    if any(t.kind != "mcp" for t in ns_tools):
+        out["tools"] = [t.name for t in ns_tools]
+    return out
+
+
 async def _list_integrations(ctx: ToolContext, data: NoInput) -> dict[str, Any]:
     all_tools = await tools.list_all(ctx.db)
     all_connections = await connections.list_all(ctx.db)
     by_id = {c.id: c.display_name for c in all_connections}
     return {
         "services": [
-            {
-                "namespace": ns.name,
-                "description": ns.description,
-                "tools": [
-                    {
-                        "name": t.name,
-                        "kind": t.kind,
-                        "connection": by_id.get(t.connection_id),
-                    }
-                    for t in all_tools
-                    if t.namespace_id == ns.id
-                ],
-            }
+            _describe_service(ns, [t for t in all_tools if t.namespace_id == ns.id], by_id)
             for ns in await namespaces.list_all(ctx.db)
         ],
         "connections": [
@@ -264,8 +271,9 @@ INTEGRATION_TOOLS = [
     AgentTool(
         name="list_integrations",
         description=(
-            "List the user's services: each namespace with its tool names, every "
-            "connection (status, which secrets are stored, hosts its keys may go to), and "
+            "List the user's services: each namespace with its kind, connection and tool "
+            "count (tool names too, except for MCP servers, whose tools you find with "
+            "tool_search), every connection (status, which secrets are stored, hosts its keys may go to), and "
             "the providers the user can sign in to with start_oauth. Never shows secret values."
         ),
         input_model=NoInput,

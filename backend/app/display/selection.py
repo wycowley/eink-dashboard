@@ -40,8 +40,10 @@ class Choice:
     pinned_until: datetime | None = None
 
 
-def triggered_ids(screens: list[Screen], state: dict[str, Any]) -> frozenset[str]:
-    return frozenset(s.id for s in screens if s.rules.when is not None and holds(s.rules.when, state))
+def triggered_ids(screens: list[Screen], state: dict[str, Any], now: datetime) -> frozenset[str]:
+    return frozenset(
+        s.id for s in screens if s.rules.when is not None and holds(s.rules.when, state, now)
+    )
 
 
 def pin_holds(pin: Pin | None, screens: list[Screen], triggered: frozenset[str], now: datetime) -> bool:
@@ -54,7 +56,7 @@ def pin_holds(pin: Pin | None, screens: list[Screen], triggered: frozenset[str],
 
 def choose(screens: list[Screen], state: dict[str, Any], pin: Pin | None, now: datetime) -> Choice:
     """`screens` are the enabled ones, highest priority first."""
-    triggered = triggered_ids(screens, state)
+    triggered = triggered_ids(screens, state, now)
     if pin_holds(pin, screens, triggered, now):
         screen = next(s for s in screens if s.id == pin.screen_id)
         return Choice(screen, "pinned", screens, pin.until)
@@ -90,8 +92,9 @@ class Selector:
         screens, state = await self._load()
         if not any(s.id == screen_id for s in screens):
             return None
-        self._pin = Pin(screen_id, self.now() + PIN_DURATION, triggered_ids(screens, state))
-        return choose(screens, state, self._pin, self.now())
+        now = self.now()
+        self._pin = Pin(screen_id, now + PIN_DURATION, triggered_ids(screens, state, now))
+        return choose(screens, state, self._pin, now)
 
     async def step(self, delta: int) -> Choice:
         """Pin the screen `delta` places from the active one, wrapping around."""

@@ -4,11 +4,14 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5 M11 6l-6 6 6 6" /></svg>
     </button>
     <h2 class="thread-title">{{ store.title() }}</h2>
+    @if (store.contextTokens()) {
+      <app-context-meter [tokens]="store.contextTokens()" [nudge]="store.contextNudge()" />
+    }
   </header>
   <!-- column-reverse keeps the scroll pinned to the newest message. -->
   <div class="scroller">
     <div class="transcript" aria-live="polite">
-      @for (message of store.messages(); track message.id) {
+      @for (message of store.messages(); track message.id; let last = $last) {
         @if (message.role === 'user') {
           <p class="user" animate.enter="fade-up">{{ message.parts[0].kind === 'text' ? message.parts[0].text : '' }}</p>
         } @else {
@@ -77,10 +80,26 @@
                   </p>
                 }
               } @else {
-                <p class="tool" [class]="part.state">
+                <button
+                  type="button"
+                  class="tool"
+                  [class]="part.state"
+                  [class.open]="isOpen(message, part)"
+                  [attr.aria-expanded]="isOpen(message, part)"
+                  (click)="toggle(message, part)"
+                >
                   <span class="mark" aria-hidden="true"></span>
                   {{ toolLabel(part) }}
-                </p>
+                  <svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                </button>
+                @if (isOpen(message, part)) {
+                  <app-tool-details
+                    animate.enter="fade-up"
+                    [args]="part.args"
+                    [output]="part.output"
+                    [failed]="part.state === 'failed'"
+                  />
+                }
               }
             }
             @if (message.state === 'streaming') {
@@ -88,6 +107,12 @@
             }
             @if (message.error) {
               <p class="error">{{ message.error }}</p>
+            }
+            @if (last && store.suggestNewThread() && message.state !== 'streaming') {
+              <p class="note nudge" animate.enter="fade-up">
+                This conversation is getting long, which makes me slower and more likely to lose track.
+                <button type="button" class="link" (click)="store.leave()">Start a new one</button>
+              </p>
             }
             <div class="actions">
               @if (message.state === 'streaming') {

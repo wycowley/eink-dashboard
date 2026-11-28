@@ -80,9 +80,27 @@ p {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
   font-size: 13px;
   color: var(--muted);
 }
+button.tool {
+  cursor: pointer;
+}
+.chevron {
+  opacity: 0;
+}
+.tool:hover .chevron,
+.open .chevron {
+  opacity: 0.7;
+}
+.open .chevron {
+  transform: rotate(90deg);
+}
+
 .mark {
   width: 6px;
   height: 6px;

@@ -33,7 +33,7 @@ backend/
 - **`runtime/`** contains:
     - the scheduler: an async task started from `main.py`'s lifespan that runs due `interval` automations.
     - the `Runner` (`scheduler.py`): one run at a time per automation; when a state key changes (from a run or `PUT /api/state`), starts the `on_change` automations watching it.
-    - the executor: resolves `{"$state": key}` inputs, calls the tool with its secrets, writes the output to state, with a timeout.
+    - the executor: resolves `{"$state": key}` and `{"$now": ...}` inputs, calls the tool with its secrets, writes the output to state, with a timeout.
     - `triggers.py`: the trigger graph and cycle check.
     - `clock.py`: built-in `time.minute`, `time.hour`, `time.date` and `time.weekday` (0 = Monday) state in local time, written by the scheduler loop when the minute changes.
 - **`llm/`** holds everything LLM-related:
@@ -80,7 +80,7 @@ Callers (automations, the "test this tool" endpoint, agents) go through the regi
 
 | Kind | Where it lives | Examples |
 |---|---|---|
-| `builtin` | Python in `tools/builtin/`, in source control | weather, Google Calendar, Gmail, `llm_transform` |
+| `builtin` | Python in `tools/builtin/`, in source control | weather, `rss_items`, `gmail_messages`, `llm_transform` |
 | `http` | Declarative definition in SQLite, run by `tools/http.py` | an API the user describes to the agent |
 | `mcp` | A remote MCP server's tools, saved when it is connected; the server is the tool's `mcp` connection. Called by `tools/mcp.py` | Notion, GitHub |
 | `code` (future) | User- or LLM-written Python in SQLite, run by `tools/sandbox/` | a custom scraper |
@@ -92,14 +92,16 @@ app/tools/
   mcp.py           # generic remote MCP client on the MCP SDK: list_tools, call_tool
   builtin/
     weather.py
-    google_calendar.py
-    gmail.py
+    rss.py         # rss_items: RSS/Atom feeds, merged newest first
+    gmail.py       # gmail_messages: on the Google sign-in (see SignIn)
     llm_transform.py
+    text.py        # HTML to plain text for summaries
   sandbox/         # future: runner for user code
 ```
 
 - **Every tool belongs to a namespace** (a service or API, under ~10 tools). Agents get them as Responses API `namespace` entries with `defer_loading: true` plus `tool_search`, so namespace and tool descriptions are what make tools findable. Namespaces are separate from connections.
 - **Builtins register themselves** with a decorator when imported. HTTP and code tools are loaded into the registry from SQLite.
+- **Builtins on a sign-in** set `sign_in = SignIn(provider, access)`. Their row has no connection: the executor uses the provider's `oauth` connection and fails with a clear message if there is none or it lacks that access.
 - **Tools never read the secrets table.** The caller passes in the secrets each tool needs. This matters most for sandboxed code.
 - **Secret names are descriptive**: `weather_api_key`, never a bare `api_key`.
 - **LLM transformations are a tool** (`llm_transform`). Put one in its own `on_change` automation so it only runs when its input changes.

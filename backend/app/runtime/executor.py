@@ -1,8 +1,9 @@
-"""Runs automations: resolve `$state` inputs, call the tool, write the output to state."""
+"""Runs automations: resolve `$state`/`$now` inputs, call the tool, write the output to state."""
 
 import asyncio
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import httpx2
@@ -13,7 +14,7 @@ from app.db import automations, connections, secrets, state, tools
 from app.db.database import Database
 from app.llm.usage import Caller, calling_as
 from app.models import Automation, Connection, HttpToolConfig, McpToolConfig, Tool
-from app.models.automation import RunStatus, state_ref
+from app.models.automation import RunStatus, now_ref, state_ref
 from app.tools import base  # importing registers the builtins
 from app.tools import http
 from app.tools import mcp as mcp_client
@@ -31,7 +32,23 @@ def source_for(automation_id: str) -> str:
     return f"automation:{automation_id}"
 
 
+async def _signed_in_connection(db: Database, sign_in: base.SignIn) -> Connection:
+    provider = providers.get(sign_in.provider)
+    if provider is None:
+        raise ToolError(f"this dashboard has no {sign_in.provider} sign-in")
+    connection = await connections.get_by_provider(db, provider.id, "oauth")
+    if connection is None:
+        raise ToolError(f"not signed in to {provider.name} yet. Sign in with {sign_in.access} access first.")
+    if sign_in.access not in provider.access_granted(connection.scopes):
+        raise ToolError(
+            f"{connection.display_name} hasn't allowed {sign_in.access} access. Sign in again and allow it."
+        )
+    return connection
+
+
 async def _connection(db: Database, tool: Tool) -> Connection | None:
+    if tool.kind == "builtin" and not tool.connection_id and (sign_in := base.sign_in(tool.name)):
+        return await _signed_in_connection(db, sign_in)
     if not tool.secrets and tool.kind != "mcp":
         return None
     if not tool.connection_id:
@@ -197,7 +214,7 @@ async def try_http(
     allowed_hosts = None
     connection = None
     if secret_names:
-        draft = Tool.model_construct(name="draft", secrets=secret_names, connection_id=connection_id)
+        draft = Tool.model_construct(name="draft", kind="http", secrets=secret_names, connection_id=connection_id)
         connection = await _connection(db, draft)
         secret_values = await _load_secrets(db, draft, connection)
         allowed_hosts = connection.allowed_hosts
@@ -212,17 +229,25 @@ async def try_http(
     return http.HttpResponse(response.status, _scrub_value(response.body, secret_values))
 
 
-async def resolve_inputs(db: Database, inputs: Any) -> Any:
-    """Replace every `{"$state": key}`, at any depth, with that state value."""
+async def resolve_inputs(db: Database, inputs: Any, *, at: datetime | None = None) -> Any:
+    """Replace every `{"$state": key}` with that state value and every `{"$now": {...}}`
+    with a time, at any depth."""
+    at = at or datetime.now().astimezone()
     if (key := state_ref(inputs)) is not None:
         entry = await state.get(db, key)
         if entry is None:
             raise ToolError(f"input state key {key!r} isn't set yet")
         return entry.value
+    try:
+        spec = now_ref(inputs)
+    except ValueError as exc:
+        raise ToolError(f'bad "$now" input: {exc}') from None
+    if spec is not None:
+        return spec.resolve(at)
     if isinstance(inputs, dict):
-        return {k: await resolve_inputs(db, v) for k, v in inputs.items()}
+        return {k: await resolve_inputs(db, v, at=at) for k, v in inputs.items()}
     if isinstance(inputs, list):
-        return [await resolve_inputs(db, v) for v in inputs]
+        return [await resolve_inputs(db, v, at=at) for v in inputs]
     return inputs
 
 

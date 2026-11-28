@@ -6,7 +6,9 @@ An automation is a trigger plus **one** tool call. Its result is always written 
 
 - `name`: short and plain, e.g. "Weather in Provo". `description`: one sentence, optional.
 - `tool`: the name of one of the user's tools. Find it with tool search; never guess a name or its inputs. The description search shows ends with what the tool returns. `llm_transform` is not in search: see below.
-- `inputs`: the tool's inputs, matching the parameters search shows. Any value, at any depth, can be `{"$state": "<key>"}` to pass in a state value.
+- `inputs`: the tool's inputs, matching the parameters search shows. Any value, at any depth, can be:
+  - `{"$state": "<key>"}` to pass in a state value.
+  - `{"$now": {...}}` to pass in the time of the run. See "Times" below.
 - `output_key`: where the result goes. Lowercase dotted names: `weather.today`, `email.latest`, `email.summary`. One automation per key; don't reuse a key another automation writes.
 - `schedule`, one of:
   - `{"kind": "interval", "every_seconds": 1800}`: on a timer. Minimum 60.
@@ -29,6 +31,18 @@ summarize emails  on_change [email.latest]  → email.summary
 ```
 
 Automations that would trigger each other in a loop are rejected.
+
+## Times
+
+Never write a fixed date into inputs: it goes stale. Use `{"$now": {...}}`, which becomes the time when the automation runs, in the display's local timezone. All fields are optional:
+
+- `offset`: shift by `30m`, `-2h`, `7d` or `1w`.
+- `start_of`: then round down to the start of the `hour`, `day`, `week` (Monday) or `month`.
+- `format`: `iso` (default, `2026-11-27T09:30:00-07:00`), `date` (`2026-11-27`) or `unix` (seconds).
+
+The next week of calendar events: `"timeMin": {"$now": {}}`, `"timeMax": {"$now": {"offset": "7d"}}`. All of today: `{"$now": {"start_of": "day"}}` to `{"$now": {"offset": "1d", "start_of": "day"}}`.
+
+Prefer `start_of` where it fits: inputs that change every run make the output change every run too.
 
 ## llm_transform
 

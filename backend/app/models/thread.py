@@ -55,5 +55,7 @@ class ThreadDetail(Thread):
     context_tokens: int
     # The context is large enough that a new thread would work better.
     suggest_new_thread: bool
+    # The size at which a new thread is suggested.
+    context_nudge_tokens: int
     # A running turn waiting for the user to answer a card in the chat.
     pending_request: UserRequest | None = None

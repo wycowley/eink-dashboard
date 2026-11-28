@@ -124,6 +124,7 @@ The project owns one OAuth app per provider (only Google so far). Each one regis
 - **Client ids and secrets are settings**, by provider id: `EINK_OAUTH_CLIENTS='{"google": {"client_id": "…", "client_secret": "…"}}'` in the Pi's `backend/.env`. A provider without one shows as unavailable to the agent.
 - **One connection per provider** (type `oauth`, `provider` = its id), named after the account (`Google (me@gmail.com)`). Its `scopes` are what the provider says it granted, and its `allowed_hosts` are the provider's API hosts.
 - **Tokens** are one secret, `oauth_tokens` (access token, refresh token, absolute expiry). Tools never see it: a tool on an `oauth` connection may only list the secret `access_token`, which the executor fills with a current token, refreshing it first (one refresh at a time per connection) if it expires within a minute.
+- **Builtins on a sign-in** (`gmail_messages`) need no linking: the executor uses the provider's connection and checks that its scopes cover the builtin's access.
 - **Asking for more access** signs in again with everything granted before plus the new scopes, and updates the same connection, so existing tools keep working.
 - **Failures:** a refused refresh (`invalid_grant`) → `needs_reauth`. A 401 from the API → `needs_reauth`. A 403 doesn't: on these APIs it usually means a missing scope or an API that isn't enabled.
 

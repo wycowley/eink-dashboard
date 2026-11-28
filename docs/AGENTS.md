@@ -119,12 +119,13 @@ A skill holds everything about its subject, reads and edits, so the tools sent o
 - There is no tool that lists every user tool: that would undo what tool search is for. Skills find tools through `tool_search` like any other request. `llm_transform`, hidden from search, is described in the `automations` guide.
 - **On `load_skill`:** the guide comes back as the tool result, so it stays in the thread history. The skill's tools are added from the next step of the same turn.
 - **Loaded skills stay loaded** for the rest of the thread and when it is reopened. They aren't stored separately: a thread's loaded skills are the `load_skill` calls in its history, and the loop rebuilds the tool list from them every step.
+- **The model is told what is loaded.** Once a skill is loaded, the instructions end with the list of loaded skills, and `load_skill` on one of them returns "already loaded" instead of the guide again. The list changes only when the tool list does, so it costs no extra prompt-cache misses.
 - Builder tools don't use `tool_search`: it can surface one tool by keyword without its guide.
 
 | Skill          | Guide covers                                                                            | Tools cover                                                  |
 | -------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `integrations` | Researching an API, HTTP tool definition, namespaces, secret naming, failures, OAuth sign-in, MCP servers | `list_integrations`, `get_tool`, `request_api_key`, `start_oauth`, `connect_mcp_server`, `try_http_request`, create/update/delete tool, `test_tool`, `undo_changes`, hosted `web_search` |
-| `automations`  | Triggers, `{"$state": key}` inputs, chaining through state, when to use `llm_transform` | list, get, create, update, delete, run now, `undo_changes` |
+| `automations`  | Triggers, `{"$state": key}` and `{"$now": ...}` inputs, chaining through state, when to use `llm_transform` | list, get, create, update, delete, run now, `undo_changes` |
 | `layout`       | 800×480 four-gray design rules, template rules, grid, conditions                        | screens, widgets, placements, `view_screen`, `undo_changes` |
 
 Planned: the web app can preload a skill and a focus object. "Edit with AI" on a widget starts a thread with `layout` loaded and that widget in context, by writing a `load_skill` call and its result into the new thread. It is the same agent.
@@ -262,7 +263,7 @@ A skill can carry provider-hosted tools (`Skill.hosted_tools`); `integrations` a
 4. Skill loading and the `automations` skill. **Done.** It can only use tools that exist (weather, `llm_transform`) until step 7.
 5. `layout` skill and `view_screen`. **Done.** Not yet tried against the live model. A built-in icon set is still to add.
 6. `show_on_display` and the takeover screen.
-7. `integrations` skill. **API keys done** (HTTP executor, host binding, key card in chat, Connections panel). **MCP done** (approval and sign-in cards, the relay, `connect_mcp_server`, the `mcp` executor). **OAuth sign-in done** for the providers defined in code (`start_oauth`, token refresh, `access_token` in http tools). Next: Google builtins where responses need cleaning up (Gmail), a confirmation step for tools with side effects, and reconnecting from the Connections page.
+7. `integrations` skill. **API keys done** (HTTP executor, host binding, key card in chat, Connections panel). **MCP done** (approval and sign-in cards, the relay, `connect_mcp_server`, the `mcp` executor). **OAuth sign-in done** for the providers defined in code (`start_oauth`, token refresh, `access_token` in http tools). **Gmail and RSS builtins done** (`gmail_messages` on the Google sign-in, `rss_items`). Next: a confirmation step for tools with side effects, and reconnecting from the Connections page.
 
 ## Not now
 

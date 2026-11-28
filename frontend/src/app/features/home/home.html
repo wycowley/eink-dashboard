@@ -77,11 +77,11 @@
     <div #slot class="prompt-slot"></div>
   }
   @if (display.status()) {
-    <input
+    <textarea
       #prompt
       class="prompt"
       animate.enter="rise-in delayed"
-      type="text"
+      rows="1"
       [placeholder]="
         agent.busy()
           ? 'Working on it…'
@@ -90,7 +90,8 @@
             : 'What should your display show?'
       "
       aria-label="Message the agent"
-      (keydown.enter)="submit()"
-    />
+      (keydown.enter)="onEnter($event)"
+      (input)="fit()"
+    ></textarea>
   }
 </main>
