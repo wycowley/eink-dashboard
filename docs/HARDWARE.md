@@ -53,7 +53,7 @@ Keep GPIO 19, 20 and 21 free so an I2S mic stays possible.
 - **Encoder soldered to the underside of the header.** Compact and mounts through the case like a stereo knob. The wiring is permanent.
 - **USB volume knob.** No wiring: it shows up as a keyboard (volume up, down and mute), read with `evdev`. It's a separate puck unless you take it apart and mount its encoder in the case.
 
-**Behavior.** Don't redraw on every click of the knob. Clicks add up until it has been still for `EINK_KNOB_SETTLE_SECONDS` (default 0.5), then one move renders the screen it landed on. If the screen changes again while that is being rendered, the old one is never sent to the panel. The pick is pinned for 15 minutes, like one from the web app. This is an explicit user action, so it may refresh more often than the once-a-minute limit. The usual "skip if unchanged" rule still applies.
+**Behavior.** Don't redraw on every click of the knob. Clicks add up until it has been still for `EINK_KNOB_SETTLE_SECONDS` (default 0.3), then one move shows the screen it landed on. That screen's image is usually ready already (see `frames.py` in [BACKEND.md](BACKEND.md#responsibilities)). If the screen changes again while that is being rendered, the old one is never sent to the panel. The pick is pinned for 15 minutes, like one from the web app. This is an explicit user action, so it may refresh more often than the once-a-minute limit. The usual "skip if unchanged" rule still applies.
 
 **Dots.** With more than one enabled screen, the panel shows a dot per screen at the bottom, filled for the active one. They fit in the 20px bottom margin. Only the panel's page has them; the web preview draws its own.
 

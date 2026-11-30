@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     # auto: read the GPIO knob on a Pi.
     knob: Literal["auto", "gpio", "none"] = "auto"
     # How long the knob must be still before the screen changes.
-    knob_settle_seconds: float = 0.5
+    knob_settle_seconds: float = 0.3
 
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0

@@ -1,6 +1,6 @@
 """Turns a rendered page into the image the panel shows: 2 or 4 gray levels.
 
-Chromium is started for each screenshot and closed after, one at a time.
+One Chromium at most, started when first needed and closed when nothing uses it.
 """
 
 import asyncio
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from PIL import Image
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
-from playwright.async_api import Page, async_playwright
+from playwright.async_api import Browser, Page, Playwright, async_playwright
 
 from app.config import PANEL_HEIGHT, PANEL_WIDTH
 
@@ -49,9 +49,6 @@ _FIND_IMAGES = """
   });
 })
 """
-
-_lock = asyncio.Lock()
-
 
 class BrowserUnavailable(RuntimeError):
     """Chromium isn't installed or wouldn't start."""
@@ -98,20 +95,67 @@ def _whole_pixels(boxes: list[list[float]]) -> list[Box]:
     return [b for b in rounded if b[2] > b[0] and b[3] > b[1]]
 
 
-@asynccontextmanager
-async def _open(html: str) -> AsyncGenerator[Page, None]:
-    """The page loaded in a fresh Chromium, closed on exit."""
-    async with _lock, async_playwright() as playwright:
+class _SharedBrowser:
+    """Counts its users; the last one out closes Chromium."""
+
+    def __init__(self):
+        self._lock = asyncio.Lock()
+        self._users = 0
+        self._playwright: Playwright | None = None
+        self._browser: Browser | None = None
+
+    @asynccontextmanager
+    async def use(self) -> AsyncGenerator[Browser, None]:
+        async with self._lock:
+            if self._browser is None:
+                await self._start()
+            browser = self._browser
+            self._users += 1
         try:
-            browser = await playwright.chromium.launch()
+            yield browser
+        finally:
+            async with self._lock:
+                self._users -= 1
+                if self._users == 0:
+                    await self._stop()
+
+    async def _start(self) -> None:
+        self._playwright = await async_playwright().start()
+        try:
+            self._browser = await self._playwright.chromium.launch()
         except PlaywrightError as exc:
             raise BrowserUnavailable(
                 "Chromium couldn't start; install it with `playwright install chromium`"
             ) from exc
+        finally:
+            if self._browser is None:
+                await self._stop()
+
+    async def _stop(self) -> None:
+        browser, self._browser = self._browser, None
+        playwright, self._playwright = self._playwright, None
         try:
-            page = await browser.new_page(
-                viewport={"width": PANEL_WIDTH, "height": PANEL_HEIGHT}
-            )
+            if browser is not None:
+                await browser.close()
+        finally:
+            await playwright.stop()
+
+
+_shared = _SharedBrowser()
+
+
+@asynccontextmanager
+async def keep_browser() -> AsyncGenerator[None, None]:
+    """Keeps Chromium running between several screenshots."""
+    async with _shared.use():
+        yield
+
+
+@asynccontextmanager
+async def _open(html: str) -> AsyncGenerator[Page, None]:
+    async with _shared.use() as browser:
+        page = await browser.new_page(viewport={"width": PANEL_WIDTH, "height": PANEL_HEIGHT})
+        try:
             try:
                 await page.set_content(html, wait_until="load", timeout=LOAD_TIMEOUT_MS)
             except PlaywrightTimeout:
@@ -120,7 +164,7 @@ async def _open(html: str) -> AsyncGenerator[Page, None]:
             await page.evaluate("document.fonts.ready")
             yield page
         finally:
-            await browser.close()
+            await page.close()
 
 
 async def take_screenshot(html: str, levels: int = 2) -> bytes:
