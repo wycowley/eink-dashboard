@@ -169,6 +169,40 @@ async def test_failed_refresh_is_retried_in_full(display, shots):
     assert (await panel.update()).kind == "full"
 
 
+async def test_dots_follow_the_active_screen(display, shots):
+    panel, _ = display
+    taken, _ = shots
+    await panel.update()
+    assert 'class="screen-dots"' not in taken[-1]
+
+    await screen_repo.create(panel.db, ScreenCreate(name="second", priority=0))
+    await panel.update()
+    assert "<i class=active></i><i></i>" in taken[-1]
+    await panel.selector.step(1)
+    await panel.update()
+    assert "<i></i><i class=active></i>" in taken[-1]
+
+
+async def test_switch_during_screenshot_skips_the_old_screen(display, monkeypatch):
+    panel, _ = display
+    await screen_repo.create(panel.db, ScreenCreate(name="second", priority=0))
+    taken = []
+
+    async def switching_screenshot(html, levels=2):
+        taken.append(html)
+        if len(taken) == 1:
+            await panel.selector.step(1)
+        return png(frame())
+
+    monkeypatch.setattr(loop_module, "take_screenshot", switching_screenshot)
+    panel.poke(full=True)
+    assert await panel.update() is None
+    assert panel.driver.calls == []
+    assert panel._wake.is_set()
+    assert (await panel.update()).kind == "full"
+    assert "<title>second</title>" in taken[-1]
+
+
 async def test_loop_waits_and_wakes_on_poke(display, shots):
     panel, _ = display
     updates = []

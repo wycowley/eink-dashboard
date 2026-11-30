@@ -92,7 +92,9 @@ class Display:
         force_full, self._force_full = self._force_full, False
         now = self.now()
         choice = await self.selector.active()
-        html = (await render_screen(self.db, choice.screen)).html if choice.screen else ""
+        html = ""
+        if choice.screen:
+            html = (await render_screen(self.db, choice.screen, choice.screens)).html
         key = (choice.screen.id if choice.screen else "", html)
         fresh = self._shot_at is not None and now - self._shot_at < RESCREENSHOT_EVERY
         due = full_due(self._partials_since_full, self._last_full_at, now, self.full_refresh_every)
@@ -100,6 +102,11 @@ class Display:
             return None
 
         image = await self._frame(html)
+        # Screen switched during the (slow) screenshot: skip straight to the new one.
+        latest = await self.selector.active()
+        if (latest.screen and latest.screen.id) != (choice.screen and choice.screen.id):
+            self.poke(force_full)
+            return None
         refresh = decide(
             self._shown,
             image,

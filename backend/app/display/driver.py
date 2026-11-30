@@ -52,12 +52,15 @@ class MockDriver:
         pass
 
 
+def on_pi() -> bool:
+    return sys.platform == "linux" and SPI_DEVICE.exists()
+
+
 def open_driver(settings: Settings) -> Driver | None:
     """None when there's no panel to drive; then the display loop doesn't run."""
     choice = settings.display_driver
     if choice == "auto":
-        on_pi = sys.platform == "linux" and SPI_DEVICE.exists()
-        choice = "epd7in5_v2" if on_pi else "none"
+        choice = "epd7in5_v2" if on_pi() else "none"
     if choice == "mock":
         return MockDriver(settings.data_dir / "display.png")
     if choice == "epd7in5_v2":

@@ -68,6 +68,16 @@ _PAGE = (
     background: #fff; color: #000; font-family: var(--font-body); font-size: 16px;
   }}
   .placement {{ position: absolute; overflow: hidden; }}
+  .screen-dots {{
+    position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%);
+    z-index: 2147483647; display: flex; gap: 8px; padding: 3px 8px;
+    border-radius: 8px; background: #fff;
+  }}
+  .screen-dots i {{
+    box-sizing: border-box; width: 10px; height: 10px;
+    border: 2px solid #000; border-radius: 50%;
+  }}
+  .screen-dots i.active {{ background: #000; }}
 </style>
 </head>
 <body>
@@ -152,9 +162,18 @@ def _placement_html(placement: Placement, content: str) -> str:
     )
 
 
+def _dots_html(active: int, count: int) -> str:
+    dots = "".join(f'<i{" class=active" if i == active else ""}></i>' for i in range(count))
+    return f'<div class="screen-dots">{dots}</div>'
+
+
 def render_page(
-    screen: Screen, widgets: dict[str, Widget], state: dict[str, Any]
+    screen: Screen,
+    widgets: dict[str, Widget],
+    state: dict[str, Any],
+    screens: list[Screen] | None = None,
 ) -> RenderedScreen:
+    """With more than one of `screens`, dots at the bottom show which one this is."""
     rendered = {
         p.id: render_widget(widgets[p.widget_id], state, p.w, p.h)
         for p in screen.placements
@@ -163,6 +182,9 @@ def render_page(
     body = "\n".join(
         _placement_html(p, rendered[p.id].html) for p in screen.placements if p.id in rendered
     )
+    ids = [s.id for s in screens or []]
+    if len(ids) > 1 and screen.id in ids:
+        body += "\n" + _dots_html(ids.index(screen.id), len(ids))
     html = _PAGE.format(
         title=escape(screen.name), csp=_CSP, width=PANEL_WIDTH, height=PANEL_HEIGHT, body=body
     )
@@ -181,7 +203,9 @@ def render_widget_page(widget: Widget, state: dict[str, Any], width: int, height
     )
 
 
-async def render_screen(db: Database, screen: Screen) -> RenderedScreen:
+async def render_screen(
+    db: Database, screen: Screen, screens: list[Screen] | None = None
+) -> RenderedScreen:
     widgets = await widget_repo.get_many(db, [p.widget_id for p in screen.placements])
     state = {entry.key: entry.value for entry in await state_repo.list_all(db)}
-    return render_page(screen, widgets, state)
+    return render_page(screen, widgets, state, screens)

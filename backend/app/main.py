@@ -34,6 +34,7 @@ from app.db.database import Database
 from app.display.driver import open_driver
 from app.display.loop import Display
 from app.display.selection import Selector
+from app.inputs.knob import open_knob
 from app.llm import usage as llm_usage
 from app.runtime.scheduler import Runner, scheduler_loop
 
@@ -75,6 +76,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 full_refresh_every=timedelta(hours=settings.display_full_refresh_hours),
             )
             display_task = asyncio.create_task(app.state.display.run())
+        knob = None
+        if app.state.display is not None:
+
+            async def switch_screen(clicks: int) -> None:
+                await app.state.selector.step(clicks)
+                app.state.display.poke()
+
+            try:
+                knob = open_knob(settings, switch_screen)
+            except Exception:
+                log.exception("knob unavailable; running without it")
         scheduler = None
         if settings.scheduler_enabled:
             scheduler = asyncio.create_task(
@@ -87,6 +99,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            if knob is not None:
+                await knob.close()
             for task in (scheduler, display_task):
                 if task is not None:
                     task.cancel()

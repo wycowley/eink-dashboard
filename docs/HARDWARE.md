@@ -1,6 +1,6 @@
 # Hardware
 
-Status: **planned.** Only the e-ink panel is wired today. The knob and mic are not built.
+Status: the e-ink panel and the knob (turning only) are built. The knob's push button and the mic are **planned**.
 
 ## Parts
 
@@ -35,24 +35,29 @@ The panel is the **V2** (800x480). Driver: `backend/app/display/epd7in5_v2.py`, 
 
 ## Knob
 
-A rotary encoder: turning it moves to the next or previous screen, and pressing it is an action (refresh now, or push-to-talk).
+A KY-040 rotary encoder. Clockwise moves to the next screen, counter-clockwise to the previous one, wrapping around. Code: `backend/app/inputs/knob.py`. **Planned:** pressing it is an action (refresh now, or push-to-talk).
 
-**Prototype: GPIO encoder (EC11) through the HAT's cable.** Unplug the HAT from the header, connect it with its 9-wire cable to the pins above, and the rest of the header is free.
+**Prototype: GPIO encoder through the HAT's cable.** Unplug the HAT from the header, connect it with its 9-wire cable to the pins above, and the rest of the header is free.
 
 | Signal | BCM GPIO | Physical pin |
 | --- | --- | --- |
-| Encoder A / B | 5 / 6 | 29 / 31 |
-| Push button | 13 | 33 |
+| CLK / DT | 5 / 6 | 29 / 31 |
+| SW (push button, not read yet) | 13 | 33 |
+| + | 3.3V, never 5V | 17 |
 | GND | n/a | 30 |
 
-Use the Pi's internal pull-ups, so no resistors are needed. Keep GPIO 19, 20 and 21 free so an I2S mic stays possible.
+Keep GPIO 19, 20 and 21 free so an I2S mic stays possible.
 
 **Final build: undecided.**
 
 - **Encoder soldered to the underside of the header.** Compact and mounts through the case like a stereo knob. The wiring is permanent.
 - **USB volume knob.** No wiring: it shows up as a keyboard (volume up, down and mute), read with `evdev`. It's a separate puck unless you take it apart and mount its encoder in the case.
 
-**Behavior.** Don't redraw on every click of the knob. Wait until it has been still for about 0.7–1 s, then render the screen it landed on. This is an explicit user action, so it may refresh more often than the once-a-minute limit. The usual "skip if unchanged" rule still applies.
+**Behavior.** Don't redraw on every click of the knob. Clicks add up until it has been still for `EINK_KNOB_SETTLE_SECONDS` (default 0.5), then one move renders the screen it landed on. If the screen changes again while that is being rendered, the old one is never sent to the panel. The pick is pinned for 15 minutes, like one from the web app. This is an explicit user action, so it may refresh more often than the once-a-minute limit. The usual "skip if unchanged" rule still applies.
+
+**Dots.** With more than one enabled screen, the panel shows a dot per screen at the bottom, filled for the active one. They fit in the 20px bottom margin. Only the panel's page has them; the web preview draws its own.
+
+On by default on a Pi with a panel; `EINK_KNOB=none` turns it off.
 
 ## Microphone
 
@@ -66,7 +71,7 @@ A status LED on a free GPIO (e.g. 16, pin 36) can show "listening". The panel is
 
 ## Software shape
 
-The knob and mic are **input sources**. They only emit events: `next_screen`, `prev_screen`, `pressed` and `utterance(text)`.
+The knob and mic are **input sources**. They only report what the user did: clicks turned, and later `pressed` and `utterance(text)`.
 
 - Inputs run as background tasks in the FastAPI process, like the scheduler.
 - gpiozero and evdev callbacks run on their own threads. Pass events to the event loop with `loop.call_soon_threadsafe`.

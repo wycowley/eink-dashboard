@@ -19,6 +19,7 @@ backend/
     llm/             # LLM client, usage recording, judge
     services/        # shared logic behind routers and agent tools, change journal, undo
     agent/           # the agent loop, its tools and skills (see AGENTS.md)
+    inputs/          # physical controls: the knob
     display/         # screen → HTML → panel PNG (built); change detection, e-ink driver (+ mock)
   tests/
 ```
@@ -42,6 +43,7 @@ backend/
     - later, the judge.
 - **`services/`** holds the logic that routers and agent tools share (validation beyond the models, the cycle check, starting `on_change` automations), the per-turn change journal and undo. It raises its own errors (`services/errors.py`), never `HTTPException`. Routers are thin wrappers over it; reads with no logic (lists) may still go straight to `db/`. Tools, namespaces and connections are in it too.
 - **`agent/`** holds the conversational agent: the turn loop, the turn manager that runs turns in the background, hand-declared agent tools that call `services/`, and loadable skills (`automations` and `layout` so far). Design: [AGENTS.md](AGENTS.md).
+- **`inputs/`** reads physical controls. `knob.py` adds up clicks until the knob is still, then calls back with the net count; the lifespan wires that to the selector and the display loop. Wiring and behavior: [HARDWARE.md](HARDWARE.md#knob).
 - **`display/`** turns a screen plus current state into pixels on the panel:
     - `render.py` turns a screen and current state into the HTML page; `conditions.py` evaluates state conditions.
     - `summary.py` describes a screen in text for the agent: boxes, visible text, problems.
@@ -62,6 +64,7 @@ backend/
 - `tools/` → `llm.client` (only), `db/` (loading HTTP/code tool definitions), `models/`
 - `runtime/` → `llm.usage` (only, to tag an automation's LLM calls)
 - `display/` → `db/`, `models/`
+- `inputs/` → `display/`
 - `models/` imports nothing from the app except constants in `config.py` (e.g. panel size). `config.py` imports nothing from the app.
 - Nothing imports `api/`.
 - `runtime/` never imports `display/` or `agent/`. The scheduler loop in the lifespan runs due automations, then calls `display/`.

@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     # on the scheduler's minute tick, or at once on an explicit user action.
     display_full_refresh_hours: int = 1
 
+    # auto: read the GPIO knob on a Pi.
+    knob: Literal["auto", "gpio", "none"] = "auto"
+    # How long the knob must be still before the screen changes.
+    knob_settle_seconds: float = 0.5
+
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0
     automation_timeout_seconds: float = 60.0
