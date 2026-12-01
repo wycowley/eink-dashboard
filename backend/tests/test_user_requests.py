@@ -63,7 +63,7 @@ async def _turn(db, monkeypatch, answer):
 async def test_approved(db, monkeypatch):
     async def approve(manager, thread_id, request):
         assert request["kind"] == "approval"
-        assert request["details"] == [{"label": "Server", "value": "mcp.notion.com"}]
+        assert request["details"] == [{"label": "Server", "value": "mcp.notion.com", "previous": None}]
         with pytest.raises(UserRequestError):
             await manager.answer_request(thread_id, request["id"], "a value")
         await manager.answer_request(thread_id, request["id"], None)

@@ -18,6 +18,7 @@
               {{ a.name }}
               @if (!a.enabled) { <app-badge>disabled</app-badge> }
               @if (a.status === 'blocked') { <app-badge tone="warn">blocked</app-badge> }
+              @if (a.status === 'needs_approval') { <app-badge tone="warn">needs approval</app-badge> }
             </td>
             <td class="nowrap">{{ row.schedule }}</td>
             <td class="mono">

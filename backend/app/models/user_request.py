@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from .approval import Review
 from .common import Model
 
 # What the model gets back. Secrets: "saved" or "approved" (hosts only). Approvals:
@@ -35,6 +36,8 @@ class SecretRequest(Model):
 class ApprovalDetail(Model):
     label: str
     value: str
+    # What it was when last approved, if that differs.
+    previous: str | None = None
 
 
 class ApprovalRequest(Model):
@@ -50,6 +53,8 @@ class ApprovalRequest(Model):
     # Something to check before approving, e.g. a server from a pasted URL.
     warning: str | None = None
     approve_label: str = "Approve"
+    # Code to review. A tool's or an automation's approval is recorded when approved.
+    review: Review | None = None
 
 
 class SignInRequest(Model):

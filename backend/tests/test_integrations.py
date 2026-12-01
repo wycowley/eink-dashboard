@@ -13,6 +13,7 @@ from app.db import connections, secrets, threads, tools
 from app.models import ConnectionCreate, HttpToolConfig, NamespaceCreate, ThreadCreate, ToolCreate
 from app.runtime import executor
 from app.runtime.scheduler import Runner
+from app.services import approvals
 from app.services import tools as tool_service
 from app.services.errors import InvalidTool, UserRequestError
 from app.services.journal import Journal
@@ -232,53 +233,56 @@ async def _manager_turn(db, llm, answer):
         await manager.shutdown()
 
 
-async def test_agent_connects_an_api_key_service(db, server):
-    server.reply = httpx2.Response(200, json={"Trains": [{"Min": "4", "Line": "RD"}]})
+async def test_agent_connects_an_api_key_service(db, code_net):
+    code_net.reply = lambda r: httpx2.Response(200, json={"Trains": [{"Min": "4", "Line": "RD"}]})
     # Made ahead so the script knows its id; request_api_key reuses it.
     conn = await connections.create(
         db, ConnectionCreate(type="api_key", provider="metro", display_name="Metro")
     )
-    request = {
-        "url": "https://api.metro.test/predictions/{station}",
-        "headers": {"api_key": "{secret:metro_api_key}"},
-        "response_path": "Trains",
+    code = {
+        "source": (
+            "async def run(inputs, ctx):\n"
+            "    r = await ctx.fetch('https://api.metro.test/predictions/' + inputs['station'],\n"
+            "                        headers={'api_key': ctx.secrets['metro_api_key']})\n"
+            "    return r.json()['Trains']"
+        ),
+        "hosts": ["api.metro.test"],
+        "input_schema": {
+            "type": "object",
+            "properties": {"station": {"type": "string", "default": "A01"}},
+        },
+        "connection_id": conn.id,
+        "secrets": ["metro_api_key"],
     }
     llm = FakeLLM(
         call("load_skill", {"name": "integrations"}, "c1"),
         call("request_api_key", REQUEST_KEY, "c2"),
+        call("test_code", code, "c3"),
         call(
-            "try_http_request",
-            request
-            | {"inputs": {"station": "A01"}, "connection_id": conn.id, "secrets": ["metro_api_key"]},
-            "c3",
-        ),
-        call(
-            "create_http_tool",
-            {
+            "create_code_tool",
+            code
+            | {
                 "name": "metro_next_trains",
                 "description": "Next trains.",
                 "namespace": "metro",
                 "namespace_description": "DC Metro trains.",
-                "input_schema": {
-                    "type": "object",
-                    "properties": {"station": {"type": "string", "default": "A01"}},
-                },
-                "connection_id": conn.id,
-                "secrets": ["metro_api_key"],
-                "config": request,
             },
             "c4",
         ),
         call("test_tool", {"name": "metro_next_trains", "inputs": {}}, "c5"),
         text("Connected."),
     )
+    cards = []
 
     async def answer(manager, thread_id, request):
-        assert request["kind"] == "secret"
-        assert request["hosts"] == ["api.metro.test"] and not request["has_value"]
-        with pytest.raises(UserRequestError):
-            await manager.answer_request(thread_id, request["id"], None)
-        await manager.answer_request(thread_id, request["id"], KEY)
+        cards.append(request)
+        if request["kind"] == "secret":
+            assert request["hosts"] == ["api.metro.test"] and not request["has_value"]
+            with pytest.raises(UserRequestError):
+                await manager.answer_request(thread_id, request["id"], None)
+        await manager.answer_request(
+            thread_id, request["id"], KEY if request["kind"] == "secret" else None
+        )
 
     thread, events = await _manager_turn(db, llm, answer)
 
@@ -286,14 +290,15 @@ async def test_agent_connects_an_api_key_service(db, server):
     assert all(r["ok"] for r in results.values()), results
     assert json.loads(results["c2"]["output"])["result"] == "saved"
     tried = json.loads(results["c3"]["output"])
-    assert tried["status"] == 200 and tried["output_schema"]["type"] == "array"
+    assert tried["requests"][0]["status"] == 200 and tried["output_schema"]["type"] == "array"
     assert '"Min": "4"' in json.loads(results["c5"]["output"])["output"]
-    assert ("user_request_closed", "saved") in [
-        (e["type"], e.get("result")) for e in events
-    ]
-    # The key never entered the thread.
+    # The key, the test, and the exact code with that test's result.
+    assert [c["kind"] for c in cards] == ["secret", "approval", "approval"]
+    assert cards[2]["review"]["test"]["ok"] and "RD" in cards[2]["review"]["test"]["output"]
+    # The key never entered the thread or a card.
     stored = json.dumps([i.item for i in await threads.list_items(db, thread.id)])
-    assert KEY not in stored
+    assert KEY not in stored + json.dumps(cards)
+    assert code_net.requests[0].headers["api_key"] == KEY
     conn = await connections.get(db, conn.id)
     assert conn.allowed_hosts == ["api.metro.test"] and conn.secret_names == ["metro_api_key"]
     # Hosted web search comes with the skill.
@@ -346,17 +351,21 @@ async def test_undo_removes_the_tool_and_its_new_namespace(db):
     turn = await threads.start_turn(db, thread.id)
     from app.agent.tools.integrations import INTEGRATION_TOOLS
 
-    create = next(t for t in INTEGRATION_TOOLS if t.name == "create_http_tool")
+    create = next(t for t in INTEGRATION_TOOLS if t.name == "create_code_tool")
+
+    async def approve(request):
+        await approvals.record(db, request.review)
+        return "approved"
+
     ok, output = await create.call(
-        ToolContext(db=db, runner=None, journal=Journal(db, turn.id)),
+        ToolContext(db=db, runner=None, journal=Journal(db, turn.id), ask_user=approve),
         json.dumps(
             {
                 "name": "bus_times",
                 "description": "Bus times.",
                 "namespace": "bus",
                 "namespace_description": "City buses.",
-                "input_schema": {"type": "object", "properties": {}},
-                "config": {"url": "https://bus.test/times"},
+                "source": "async def run(inputs, ctx):\n    return 1",
             }
         ),
     )
@@ -383,32 +392,3 @@ def test_user_request_api(tmp_path):
             json={"type": "api_key", "provider": "m", "display_name": "M", "allowed_hosts": ["Bad Host"]},
         )
         assert conn.status_code == 422
-
-
-async def test_a_rejected_trial_asks_to_replace_the_key(db, server):
-    conn, _ = await _metro(db)
-    server.reply = httpx2.Response(401, json={"message": "Access denied"})
-    response = await executor.try_http(
-        db,
-        HttpToolConfig(url="https://api.metro.test/x", headers={"api_key": "{secret:metro_api_key}"}),
-        {},
-        connection_id=conn.id,
-        secret_names=["metro_api_key"],
-    )
-    assert response.status == 401
-    assert (await connections.get(db, conn.id)).status == "needs_reauth"
-
-    asked = []
-
-    async def ask(request):
-        asked.append(request)
-        return "cancelled"
-
-    from app.agent.tools.integrations import INTEGRATION_TOOLS
-
-    request_key = next(t for t in INTEGRATION_TOOLS if t.name == "request_api_key")
-    ok, _ = await request_key.call(
-        ToolContext(db=db, runner=None, ask_user=ask),
-        json.dumps(REQUEST_KEY | {"hosts": ["api.metro.test"]}),
-    )
-    assert ok and asked[0].replacing and not asked[0].has_value

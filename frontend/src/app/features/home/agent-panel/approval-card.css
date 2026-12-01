@@ -3,6 +3,7 @@
   flex-direction: column;
   gap: 10px;
   margin: 4px 0;
+  scroll-margin-top: 32px;
   padding: 16px 18px;
   border-radius: var(--radius);
   background: var(--surface);
@@ -42,7 +43,13 @@ dt {
 }
 dd {
   margin: 0;
+  max-height: 240px;
+  overflow-y: auto;
   overflow-wrap: anywhere;
+}
+del {
+  display: block;
+  color: var(--muted);
 }
 .warning {
   display: flex;

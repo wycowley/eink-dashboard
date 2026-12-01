@@ -1,4 +1,4 @@
-"""Latest items from RSS or Atom feeds. No key needed."""
+"""Latest items from RSS or Atom feeds on the internet. No key needed."""
 
 import asyncio
 import calendar
@@ -11,10 +11,12 @@ from pydantic import AnyHttpUrl, Field
 
 from app.models.common import Model
 from app.tools.base import register
+from app.tools.sandbox.connect import Blocked, Failed, parse_url, send
 
 from .text import plain
 
 MAX_FEED_BYTES = 2_000_000
+MAX_REDIRECTS = 5
 _HEADERS = {
     "User-Agent": "eink-dashboard/0.1 (feed reader)",
     "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.8",
@@ -53,16 +55,27 @@ class FeedUnreadable(Exception):
     pass
 
 
-async def _download(client: httpx2.AsyncClient, url: str) -> bytes:
-    async with client.stream("GET", url) as resp:
-        resp.raise_for_status()
-        chunks, size = [], 0
-        async for chunk in resp.aiter_bytes():
-            size += len(chunk)
-            if size > MAX_FEED_BYTES:
-                raise FeedUnreadable(f"feed is larger than {MAX_FEED_BYTES // 1_000_000} MB")
-            chunks.append(chunk)
-    return b"".join(chunks)
+async def _download(client: httpx2.AsyncClient, address: str) -> bytes:
+    url = parse_url(address)
+    for _ in range(MAX_REDIRECTS + 1):
+        # Each redirect is checked like the first address: it could lead anywhere.
+        resp = await send(client, "GET", url)
+        try:
+            if resp.is_redirect:
+                url = parse_url(str(url.join(resp.headers.get("location", ""))))
+                continue
+            if not resp.is_success:
+                raise FeedUnreadable(f"HTTP {resp.status_code}")
+            chunks, size = [], 0
+            async for chunk in resp.aiter_bytes():
+                size += len(chunk)
+                if size > MAX_FEED_BYTES:
+                    raise FeedUnreadable(f"feed is larger than {MAX_FEED_BYTES // 1_000_000} MB")
+                chunks.append(chunk)
+            return b"".join(chunks)
+        finally:
+            await resp.aclose()
+    raise FeedUnreadable("too many redirects")
 
 
 def _published(entry: Any) -> datetime | None:
@@ -104,7 +117,7 @@ class RssTool:
         urls = list(dict.fromkeys(str(u) for u in data.urls))
 
         async with httpx2.AsyncClient(
-            timeout=15, follow_redirects=True, max_redirects=5, headers=_HEADERS
+            timeout=15, follow_redirects=False, trust_env=False, headers=_HEADERS
         ) as client:
             bodies = await asyncio.gather(*(_download(client, u) for u in urls), return_exceptions=True)
 
@@ -115,7 +128,7 @@ class RssTool:
                 if isinstance(body, BaseException):
                     raise body
                 found += await asyncio.to_thread(_parse, url, body, data.summary_chars)
-            except (httpx2.HTTPError, FeedUnreadable) as exc:
+            except (httpx2.HTTPError, httpx2.InvalidURL, FeedUnreadable, Blocked, Failed) as exc:
                 errors.append(FeedError(url=url, error=_describe(exc)))
 
         if errors and len(errors) == len(urls):
@@ -127,9 +140,7 @@ class RssTool:
 
 
 def _describe(exc: Exception) -> str:
-    if isinstance(exc, httpx2.HTTPStatusError):
-        return f"HTTP {exc.response.status_code}"
-    if isinstance(exc, FeedUnreadable):
+    if isinstance(exc, (FeedUnreadable, Blocked, Failed)):
         return str(exc)
     return type(exc).__name__
 

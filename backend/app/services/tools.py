@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from app.auth import oauth
 from app.db import automations, connections, namespaces, tools
 from app.db.database import Database
-from app.models import HttpToolConfig, Namespace, NamespaceCreate, Tool, ToolCreate
+from app.models import CodeToolConfig, Connection, HttpToolConfig, Namespace, NamespaceCreate, Tool, ToolCreate
 from app.models.common import Model
 from app.tools import http
 
@@ -81,9 +81,14 @@ async def get_by_name(db: Database, name: str) -> Tool:
 
 
 async def check(db: Database, data: ToolCreate) -> None:
-    """References exist and an http definition is complete and consistent."""
+    """References exist and an http or code definition is complete and consistent."""
     if await namespaces.get(db, data.namespace_id) is None:
         raise InvalidTool(f"namespace {data.namespace_id} doesn't exist")
+    await check_definition(db, data)
+
+
+async def check_definition(db: Database, data: ToolCreate) -> None:
+    """Everything but the namespace, which a draft may not have yet."""
     connection = None
     if data.connection_id:
         connection = await connections.get(db, data.connection_id)
@@ -93,6 +98,8 @@ async def check(db: Database, data: ToolCreate) -> None:
         raise InvalidTool("a tool with secrets needs a connection_id")
     if data.kind == "mcp" and (connection is None or connection.type != "mcp" or not connection.url):
         raise InvalidTool("an mcp tool needs the connection of its MCP server")
+    if data.kind == "code":
+        _check_code(data, connection)
     if data.kind != "http":
         return
 
@@ -123,22 +130,42 @@ async def check(db: Database, data: ToolCreate) -> None:
             )
 
 
-async def create(db: Database, data: ToolCreate, *, journal: Journal | None = None) -> Tool:
+def _check_code(data: ToolCreate, connection: Connection | None) -> None:
+    config = CodeToolConfig.model_validate(data.config)
+    if connection is None or not data.secrets:
+        return
+    if connection.type == "oauth" and data.secrets != [oauth.ACCESS_TOKEN]:
+        raise InvalidTool(f"a sign-in connection only provides the secret {oauth.ACCESS_TOKEN!r}")
+    if not set(config.hosts) & set(connection.allowed_hosts):
+        allowed = ", ".join(connection.allowed_hosts) or "none yet"
+        raise InvalidTool(
+            f"{connection.display_name}'s secrets may only be sent to: {allowed}. None of the tool's hosts is one."
+        )
+
+
+async def create(
+    db: Database, data: ToolCreate, *, tool_id: str | None = None, journal: Journal | None = None
+) -> Tool:
+    """`tool_id`: the id a code tool was approved under."""
     await check(db, data)
-    tool = await tools.create(db, data)
+    tool = await tools.create(db, data, tool_id=tool_id)
     await record(journal, "tool", tool.id, None, tool)
     return tool
+
+
+async def check_update(db: Database, before: Tool, data: ToolCreate) -> None:
+    if before.kind == "builtin":
+        raise BuiltinTool("edited")
+    await check(db, data)
+    if data.name != before.name:
+        await check_tool_unused(db, before.name)
 
 
 async def update(
     db: Database, tool_id: str, data: ToolCreate, *, journal: Journal | None = None
 ) -> Tool:
     before = await get(db, tool_id)
-    if before.kind == "builtin":
-        raise BuiltinTool("edited")
-    await check(db, data)
-    if data.name != before.name:
-        await check_tool_unused(db, before.name)
+    await check_update(db, before, data)
     tool = await tools.update(db, tool_id, data)
     await record(journal, "tool", tool_id, before, tool)
     return tool
@@ -147,10 +174,13 @@ async def update(
 async def patch(
     db: Database, tool_id: str, changes: ToolPatch, *, journal: Journal | None = None
 ) -> Tool:
-    current = await get(db, tool_id)
+    return await update(db, tool_id, patched(await get(db, tool_id), changes), journal=journal)
+
+
+def patched(current: Tool, changes: ToolPatch) -> ToolCreate:
     fields = current.model_dump(include=set(ToolCreate.model_fields))
     fields.update(changes.model_dump(exclude_unset=True))
-    return await update(db, tool_id, ToolCreate.model_validate(fields), journal=journal)
+    return ToolCreate.model_validate(fields)
 
 
 async def check_tool_unused(db: Database, name: str) -> None:

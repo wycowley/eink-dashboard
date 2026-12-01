@@ -116,7 +116,7 @@ Used on every OAuth sign-in:
 
 ## OAuth providers
 
-**Built:** sign-in through the relay, token refresh, and http tools that send the access token. Not yet: Reconnect on the Connections page (the agent's `start_oauth` reconnects), health checks.
+**Built:** sign-in through the relay, token refresh, and code tools that send the access token. Not yet: Reconnect on the Connections page (the agent's `start_oauth` reconnects), health checks.
 
 The project owns one OAuth app per provider (only Google so far). Each one registers the relay URL. Users never create their own OAuth credentials.
 

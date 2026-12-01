@@ -6,12 +6,15 @@ from typing import Any
 from pydantic import Field
 
 from app.db import automations, state
-from app.models import AutomationCreate
+from app.db.database import new_id
+from app.models import Automation, AutomationCreate
 from app.models.automation import AutomationPatch
 from app.models.common import Model
+from app.services import approvals
 from app.services import automations as service
 
-from .base import AgentTool, ToolContext
+from .base import AgentTool, ToolContext, ask
+from .code import waiting_for_approval
 from .read import IdInput, NoInput
 from .undo import UNDO_CHANGES
 
@@ -41,20 +44,64 @@ async def _get_automation(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
 
 
 async def _create(ctx: ToolContext, data: AutomationCreate) -> dict[str, Any]:
-    automation = await service.create(ctx.db, ctx.runner, data, journal=ctx.journal)
-    return automation.model_dump(mode="json")
+    await service.check_tool_exists(ctx.db, data.tool)
+    await service.check_no_cycle(ctx.db, data, replacing=None)
+    automation_id = new_id()
+    answer = await _approve(ctx, automation_id, data)
+    if answer != "approved":
+        return {"result": answer}
+    automation = await service.create(
+        ctx.db, ctx.runner, data, automation_id=automation_id, journal=ctx.journal
+    )
+    return await _described(ctx, automation)
 
 
 async def _update(ctx: ToolContext, data: UpdateAutomationInput) -> dict[str, Any]:
-    automation = await service.patch(
-        ctx.db, ctx.runner, data.id, data.changes, journal=ctx.journal
+    changed = service.patched(await service.get(ctx.db, data.id), data.changes)
+    await service.check_tool_exists(ctx.db, changed.tool)
+    await service.check_no_cycle(ctx.db, changed, replacing=data.id)
+    # Pausing never asks.
+    if changed.enabled:
+        answer = await _approve(ctx, data.id, changed)
+        if answer != "approved":
+            return {"result": answer}
+    automation = await service.update(
+        ctx.db, ctx.runner, data.id, changed, journal=ctx.journal
     )
-    return automation.model_dump(mode="json")
+    return await _described(ctx, automation)
 
 
-async def _delete(ctx: ToolContext, data: IdInput) -> str:
+async def _delete(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
     await service.delete(ctx.db, data.id, journal=ctx.journal)
-    return "deleted"
+    return {"result": "deleted"} | await _waiting(ctx)
+
+
+async def _request_approval(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
+    automation = await service.get(ctx.db, data.id)
+    answer = await _approve(ctx, automation.id, automation)
+    if answer != "approved":
+        return {"result": answer}
+    waiting = await _waiting(ctx)
+    if automation.enabled:
+        ctx.runner.trigger(automation.id)
+    return {"result": "approved"} | waiting
+
+
+async def _approve(ctx: ToolContext, automation_id: str, data: AutomationCreate) -> str:
+    """"approved" if it may run, asking the user if it needs their approval."""
+    request = await approvals.automation_request(ctx.db, automation_id, data)
+    return "approved" if request is None else await ask(ctx, request)
+
+
+async def _waiting(ctx: ToolContext) -> dict[str, Any]:
+    names = await waiting_for_approval(ctx)
+    return {"automations_waiting_for_approval": names} if names else {}
+
+
+async def _described(ctx: ToolContext, automation: Automation) -> dict[str, Any]:
+    waiting = await _waiting(ctx)
+    current = await service.get(ctx.db, automation.id)
+    return current.model_dump(mode="json") | waiting
 
 
 async def _run(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
@@ -93,7 +140,8 @@ AUTOMATION_TOOLS = [
         name="create_automation",
         description=(
             "Create an automation. If it triggers on a state change and that state "
-            "already exists, it runs right away."
+            "already exists, it runs right away. The user approves one that runs a code tool "
+            "with network access first; result: declined or timed_out if they don't."
         ),
         input_model=AutomationCreate,
         handler=_create,
@@ -121,6 +169,15 @@ AUTOMATION_TOOLS = [
         ),
         input_model=IdInput,
         handler=_run,
+    ),
+    AgentTool(
+        name="request_automation_approval",
+        description=(
+            "Ask the user to approve an automation whose status is needs_approval, because "
+            "its code tool, inputs, schedule or the data it reads changed. Then it runs."
+        ),
+        input_model=IdInput,
+        handler=_request_approval,
     ),
     UNDO_CHANGES,
 ]

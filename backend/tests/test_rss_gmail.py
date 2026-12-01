@@ -12,6 +12,9 @@ from app.tools import base
 from app.tools.builtin.gmail import GmailTool
 from app.tools.builtin.rss import FeedUnreadable, RssTool
 from app.tools.builtin.text import plain
+from app.tools.sandbox import addresses
+
+REAL_CLIENT = httpx2.AsyncClient
 
 RSS = b"""<?xml version="1.0"?>
 <rss version="2.0"><channel><title>Daily &amp; News</title>
@@ -28,17 +31,29 @@ ATOM = b"""<?xml version="1.0" encoding="utf-8"?>
 </feed>"""
 
 
-def _client(routes: dict[str, httpx2.Response | bytes]):
+@pytest.fixture(autouse=True)
+def names(monkeypatch):
+    """What names resolve to: a public address unless set."""
+    found: dict[str, list[str]] = {}
+
+    async def resolve(host, port):
+        return found.get(host, ["93.184.216.34"])
+
+    monkeypatch.setattr(addresses, "resolve", resolve)
+    return found
+
+
+def _client(routes: dict[str, httpx2.Response | bytes], seen: list[httpx2.Request] = []):
     def handler(request: httpx2.Request) -> httpx2.Response:
-        found = routes.get(str(request.url))
+        # Requests go to the checked address; the Host header names the site.
+        seen.append(request)
+        found = routes.get(str(request.url.copy_with(host=request.headers["host"])))
         if found is None:
             return httpx2.Response(404)
         return found if isinstance(found, httpx2.Response) else httpx2.Response(200, content=found)
 
-    real = httpx2.AsyncClient
-
     def make(*args, **kwargs):
-        return real(*args, transport=httpx2.MockTransport(handler), **kwargs)
+        return REAL_CLIENT(*args, transport=httpx2.MockTransport(handler), **kwargs)
 
     return make
 
@@ -86,6 +101,58 @@ async def test_rss_limit_and_partial_failure(monkeypatch):
     ]
 
 
+async def _blocked(monkeypatch, url, routes=None):
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(httpx2, "AsyncClient", _client(routes or {}, seen))
+    with pytest.raises(FeedUnreadable) as info:
+        await RssTool().run({"urls": [url]}, {})
+    return str(info.value), seen
+
+
+@pytest.mark.parametrize("address", ["192.168.1.1", "127.0.0.1", "169.254.169.254", "::1", "10.0.0.5"])
+async def test_rss_cant_reach_the_home_network_or_the_dashboard(monkeypatch, names, address):
+    names["n.test"] = [address]
+    message, seen = await _blocked(monkeypatch, "https://n.test/rss", {"https://n.test/rss": RSS})
+    assert "blocked" in message and seen == []
+
+
+async def test_rss_redirects_are_followed_but_checked(monkeypatch, names):
+    names["router.test"] = ["192.168.1.1"]
+    moved = httpx2.Response(301, headers={"location": "https://n.test/rss"})
+    monkeypatch.setattr(
+        httpx2, "AsyncClient", _client({"https://old.test/": moved, "https://n.test/rss": RSS})
+    )
+    assert (await RssTool().run({"urls": ["https://old.test/"]}, {}))["items"]
+
+    for location in ("http://router.test/", "file:///etc/passwd", "https://a:b@n.test/rss"):
+        routes = {"https://old.test/": httpx2.Response(302, headers={"location": location})}
+        message, seen = await _blocked(monkeypatch, "https://old.test/", routes)
+        assert len(seen) == 1, (location, message)
+
+
+async def test_rss_relative_redirects_and_loops(monkeypatch):
+    routes = {"https://n.test/": httpx2.Response(302, headers={"location": "/rss"}), "https://n.test/rss": RSS}
+    monkeypatch.setattr(httpx2, "AsyncClient", _client(routes))
+    assert (await RssTool().run({"urls": ["https://n.test/"]}, {}))["items"]
+    loop = {"https://n.test/": httpx2.Response(302, headers={"location": "/"})}
+    message, seen = await _blocked(monkeypatch, "https://n.test/", loop)
+    assert "too many redirects" in message and len(seen) == 6
+
+
+async def test_rss_a_malformed_host_only_fails_its_own_feed(monkeypatch):
+    async def resolve(host, port):
+        host.encode("idna")
+        return ["93.184.216.34"]
+
+    monkeypatch.setattr(addresses, "resolve", resolve)
+    moved = httpx2.Response(302, headers={"location": "https://a..b/"})
+    monkeypatch.setattr(
+        httpx2, "AsyncClient", _client({"https://old.test/": moved, "https://n.test/rss": RSS})
+    )
+    out = await RssTool().run({"urls": ["https://old.test/", "https://n.test/rss"]}, {})
+    assert out["items"] and out["errors"] == [{"url": "https://old.test/", "error": "couldn't find a..b"}]
+
+
 async def test_rss_fails_when_every_feed_fails(monkeypatch):
     monkeypatch.setattr(httpx2, "AsyncClient", _client({}))
     with pytest.raises(FeedUnreadable, match="HTTP 404"):
@@ -125,10 +192,8 @@ def _gmail_routes(seen: list[httpx2.Request]):
             },
         )
 
-    real = httpx2.AsyncClient
-
     def make(*args, **kwargs):
-        return real(*args, transport=httpx2.MockTransport(handler), **kwargs)
+        return REAL_CLIENT(*args, transport=httpx2.MockTransport(handler), **kwargs)
 
     return make
 

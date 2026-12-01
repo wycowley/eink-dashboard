@@ -3,16 +3,19 @@
 create, update or delete them.
 """
 
+import unicodedata
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .common import Model, Stored
+from .connection import normalize_hosts
 from .namespace import NAME_PATTERN
 
 ToolKind = Literal["builtin", "http", "mcp", "code"]
 StoredToolKind = Literal["http", "mcp", "code"]
 
+SecretPlace = Literal["url", "query", "body"]
 HttpMethod = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
 
 
@@ -37,8 +40,36 @@ class McpToolConfig(Model):
     read_only: bool = False
 
 
+def has_hidden_characters(text: str) -> bool:
+    """Characters that are invisible or reorder text, so code could read as something else."""
+    return any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp", "Cs") and c not in "\n\t" for c in text)
+
+
 class CodeToolConfig(Model):
-    source: str
+    """Python for `tools/sandbox/`, and what it may reach. Nothing else is allowed."""
+
+    # Defines `async def run(inputs, ctx)`.
+    source: str = Field(min_length=1, max_length=50_000)
+    # Exact hosts, e.g. "api.example.com". None means no network.
+    hosts: list[str] = Field(default_factory=list)
+    methods: list[HttpMethod] = Field(default_factory=lambda: ["GET"])
+    # `hosts` may be other devices on the local network.
+    allow_local: bool = False
+    # Where secrets may be sent besides headers.
+    secret_places: list[SecretPlace] = Field(default_factory=list)
+
+    @field_validator("source")
+    @classmethod
+    def _source(cls, source: str) -> str:
+        source = source.replace("\r\n", "\n")
+        if has_hidden_characters(source):
+            raise ValueError("the source has invisible characters; write them as escapes like \\u200b")
+        return source
+
+    @field_validator("hosts")
+    @classmethod
+    def _hosts(cls, hosts: list[str]) -> list[str]:
+        return normalize_hosts(hosts)
 
 
 class BuiltinToolConfig(Model):

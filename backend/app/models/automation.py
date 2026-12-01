@@ -106,7 +106,7 @@ def check_refs(value: Any) -> None:
 
 
 
-AutomationStatus = Literal["active", "blocked"]
+AutomationStatus = Literal["active", "blocked", "needs_approval"]
 RunStatus = Literal["ok", "error", "timeout"]
 
 
@@ -152,7 +152,8 @@ class AutomationPatch(Model):
 
 
 class Automation(AutomationCreate, Stored):
-    # `blocked` when a connection it depends on needs reauth.
+    # `blocked`: a connection it depends on needs reauth. `needs_approval`: its runs are
+    # refused until the user approves it, which each run checks again.
     status: AutomationStatus = "active"
     last_run_at: datetime | None = None
     last_run_status: RunStatus | None = None

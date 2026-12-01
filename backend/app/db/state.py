@@ -23,21 +23,31 @@ def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
-async def write(db: Database, key: str, value: Any, *, source: str | None = None) -> bool:
+async def write(
+    db: Database,
+    key: str,
+    value: Any,
+    *,
+    source: str | None = None,
+    origins: dict[str, list[dict[str, Any]]] | None = None,
+) -> bool:
     """Write and clear the stale flag. Returns whether the value changed;
-    `updated_at` only moves when it did."""
+    `updated_at` only moves when it did. `origins`: what it was made from."""
+    made_from = None if origins is None else to_json(origins)
     async with db.transaction() as conn:
         row = await db.fetchone("SELECT value FROM state WHERE key = ?", (key,))
         if row is not None and _canonical(from_json(row["value"])) == _canonical(value):
             await conn.execute(
-                "UPDATE state SET stale = 0, source = ? WHERE key = ?", (source, key)
+                "UPDATE state SET stale = 0, source = ?, origins = ? WHERE key = ?",
+                (source, made_from, key),
             )
             return False
         await conn.execute(
-            "INSERT INTO state (key, value, source, stale, updated_at) VALUES (?, ?, ?, 0, ?) "
+            "INSERT INTO state (key, value, source, origins, stale, updated_at) "
+            "VALUES (?, ?, ?, ?, 0, ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value, source = excluded.source, "
-            "stale = 0, updated_at = excluded.updated_at",
-            (key, to_json(value), source, now()),
+            "origins = excluded.origins, stale = 0, updated_at = excluded.updated_at",
+            (key, to_json(value), source, made_from, now()),
         )
         return True
 
@@ -50,6 +60,12 @@ async def set(db: Database, key: str, value: Any, *, source: str | None = None) 
 async def get(db: Database, key: str) -> StateEntry | None:
     row = await db.fetchone("SELECT * FROM state WHERE key = ?", (key,))
     return _row_to_entry(row) if row else None
+
+
+async def get_origins(db: Database, key: str) -> dict[str, list[dict[str, Any]]] | None:
+    """None: not recorded."""
+    row = await db.fetchone("SELECT origins FROM state WHERE key = ?", (key,))
+    return from_json(row["origins"]) if row and row["origins"] else None
 
 
 async def list_all(db: Database, *, prefix: str | None = None) -> list[StateEntry]:

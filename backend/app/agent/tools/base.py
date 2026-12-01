@@ -3,7 +3,7 @@
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import ValidationError
@@ -14,6 +14,8 @@ from app.models import RequestResult, UserRequest
 from app.models.common import Model
 from app.runtime.scheduler import Runner
 from app.services.journal import Journal
+
+from ..drafts import Drafts
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +45,14 @@ class ToolContext:
     oauth_callbacks: OAuthCallbacks | None = None
     # Skills the thread has loaded so far; set by the loop each step.
     loaded_skills: frozenset[str] = frozenset()
+    # Code tested in this turn. One per turn: what the user allowed ends with it.
+    drafts: Drafts = field(default_factory=Drafts)
+
+
+async def ask(ctx: ToolContext, request: UserRequest) -> RequestResult:
+    if ctx.ask_user is None:
+        raise RuntimeError("can't ask the user here")
+    return await ctx.ask_user(request)
 
 
 @dataclass(frozen=True)

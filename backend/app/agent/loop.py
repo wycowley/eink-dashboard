@@ -109,7 +109,7 @@ async def run_turn(
             if name in by_name and not call.get("namespace"):
                 ok, output = await by_name[name].call(step_ctx, call["arguments"])
             elif user_tools and user_tools.has(name):
-                ok, output = await user_tools.call(name, call["arguments"])
+                ok, output = await user_tools.call(name, call["arguments"], ask=ctx.ask_user)
             else:
                 ok, output = False, f"no tool named {name!r}"
             outputs.append({"type": "function_call_output", "call_id": call_id, "output": output})

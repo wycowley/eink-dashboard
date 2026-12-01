@@ -60,5 +60,6 @@ Use it to summarize, shorten, rewrite or pick things out of data already in stat
 2. Create or update the automation.
 3. Run it with `run_automation` and check the value it wrote. For a chain, run the first one and then read state for the last key.
 4. If the run fails, fix the automation with `update_automation` and run it again. If the approach is wrong, call `undo_changes` and start over. Never leave a broken automation behind.
-5. If a run fails because a service isn't connected or a key is missing, stop and tell the user what to connect on the Connections page.
-6. Finish by telling the user in plain words what now happens and how often. Mention that the data still needs a place on a screen if nothing shows it yet.
+5. An automation that runs a code tool with network access needs the user's approval of what it sends, where and when. `create_automation` and `update_automation` show the card by themselves. `result: declined` means it wasn't saved. Changing its tool, inputs, schedule or where its data comes from pauses it: `automations_waiting_for_approval` lists those, and `request_automation_approval` asks. If it says the tool has to be approved first, load `integrations`, call `update_tool` with that tool's name and `changes: {}` to ask, then ask for the automation again. Until then the display keeps the last value.
+6. If a run fails because a service isn't connected or a key is missing, stop and tell the user what to connect on the Connections page.
+7. Finish by telling the user in plain words what now happens and how often. Mention that the data still needs a place on a screen if nothing shows it yet.

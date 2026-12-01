@@ -1,6 +1,7 @@
 """Runs automations: resolve `$state`/`$now` inputs, call the tool, write the output to state."""
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -10,14 +11,26 @@ import httpx2
 
 from app.auth import mcp as mcp_auth
 from app.auth import oauth, providers
-from app.db import automations, connections, secrets, state, tools
+from app.db import approvals, automations, connections, secrets, state, tools
 from app.db.database import Database
 from app.llm.usage import Caller, calling_as
-from app.models import Automation, Connection, HttpToolConfig, McpToolConfig, Tool
+from app.models import (
+    Automation,
+    CodeToolConfig,
+    Connection,
+    HttpToolConfig,
+    McpToolConfig,
+    Tool,
+    ToolSnapshot,
+)
+from app.models.approval import call_fingerprint
 from app.models.automation import RunStatus, now_ref, state_ref
 from app.tools import base  # importing registers the builtins
 from app.tools import http
 from app.tools import mcp as mcp_client
+from app.tools.sandbox import RequestRecord, SandboxError, SandboxResult, run_code
+
+from . import flows
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +39,10 @@ DEFAULT_TIMEOUT_SECONDS = 60.0
 
 class ToolError(Exception):
     """A tool couldn't run or failed. The message has secrets scrubbed out."""
+
+
+class NeedsApproval(ToolError):
+    """The user hasn't approved this."""
 
 
 def source_for(automation_id: str) -> str:
@@ -143,6 +160,45 @@ async def _run_mcp(
         raise
 
 
+async def _note_responses(db: Database, connection: Connection, requests: list[RequestRecord]) -> None:
+    """Keeps the connection's status from the requests that carried its secrets."""
+    statuses = [r.status for r in requests if r.secrets and r.status]
+    rejected = {401} if connection.type == "oauth" else {401, 403}
+    if code := next((s for s in statuses if s in rejected), None):
+        await connections.set_status(
+            db, connection.id, "needs_reauth", error=f"rejected the key (HTTP {code})"
+        )
+    elif any(200 <= s < 300 for s in statuses):
+        await connections.set_status(db, connection.id, "connected")
+
+
+async def _sandbox(
+    db: Database,
+    config: CodeToolConfig,
+    input_schema: dict[str, Any],
+    inputs: dict[str, Any],
+    secret_values: dict[str, str],
+    connection: Connection | None,
+) -> SandboxResult:
+    requests: list[RequestRecord] = []
+    try:
+        result = await run_code(
+            config,
+            input_schema,
+            inputs,
+            secret_values,
+            secret_hosts=connection.allowed_hosts if connection else [],
+        )
+        requests = result.requests
+        return result
+    except SandboxError as exc:
+        requests = exc.requests
+        raise
+    finally:
+        if connection is not None:
+            await _note_responses(db, connection, requests)
+
+
 async def _run_tool(
     db: Database,
     tool: Tool,
@@ -165,15 +221,64 @@ async def _run_tool(
         return await impl.run(inputs, secret_values)
     if tool.kind == "mcp":
         return await _run_mcp(db, tool, inputs, connection)
-    # TODO: code executor.
-    raise ToolError(f"running {tool.kind} tools isn't implemented yet")
+    try:
+        config = CodeToolConfig.model_validate(tool.config)
+        result = await _sandbox(db, config, tool.input_schema, inputs, secret_values, connection)
+    except SandboxError as exc:
+        raise ToolError(_scrub(str(exc), secret_values)) from None
+    return result.output
 
 
-async def call_tool(db: Database, tool_name: str, inputs: dict[str, Any]) -> Any:
-    """Raises ToolError on any failure. Keeps the tool's connection status current."""
+def uses_defaults(tool: Tool, inputs: dict[str, Any]) -> bool:
+    """Whether these are exactly the inputs the user approved with the tool."""
+    given, saved = (
+        json.dumps(http.with_defaults(i, tool.input_schema), sort_keys=True) for i in (inputs, {})
+    )
+    return given == saved
+
+
+async def _check_approved(
+    db: Database,
+    tool: Tool,
+    inputs: dict[str, Any],
+    automation: Automation | None,
+    approved_call: str | None,
+) -> None:
+    """Code tools only run as approved. One that can send data out also needs its
+    automation approved, or its inputs when called directly."""
+    snapshot = ToolSnapshot.of(tool)
+    if not await approvals.is_approved(db, tool.id, snapshot):
+        raise NeedsApproval(f"the user hasn't approved {tool.name!r} as it is now")
+    if not snapshot.hosts:
+        return
+    if automation is not None:
+        # After the inputs were read, so a state value can't change in between.
+        current = await flows.snapshot(db, automation.id, automation, tool)
+        if not await approvals.is_approved(db, automation.id, current):
+            raise NeedsApproval("waiting for the user to approve what this automation sends out")
+    elif not uses_defaults(tool, inputs) and approved_call != call_fingerprint(tool.id, snapshot, inputs):
+        raise NeedsApproval(f"the user hasn't approved calling {tool.name!r} with these inputs")
+
+
+async def call_tool(
+    db: Database,
+    tool_name: str,
+    inputs: dict[str, Any],
+    *,
+    automation: Automation | None = None,
+    approved_call: str | None = None,
+) -> Any:
+    """Raises ToolError on any failure. Keeps the tool's connection status current.
+    `approved_call`: the `call_fingerprint` of a direct call the user approved."""
     tool = await tools.get_by_name(db, tool_name)
     if tool is None:
         raise ToolError(f"no tool named {tool_name!r}")
+    # Before anything else: the row that is checked is the row that runs.
+    if tool.kind == "code":
+        await _check_approved(db, tool, inputs, automation, approved_call)
+    if automation is not None and automation.status == "needs_approval":
+        await automations.set_status(db, automation.id, "active")
+        automation.status = "active"
     connection = await _connection(db, tool)
     secret_values = await _load_secrets(db, tool, connection)
     try:
@@ -195,38 +300,41 @@ async def call_tool(db: Database, tool_name: str, inputs: dict[str, Any]) -> Any
             elif (code is not None and code >= 500) or isinstance(exc, httpx2.TransportError):
                 await connections.set_status(db, connection.id, "error", error=message[:300])
         raise ToolError(message) from None
-    if connection is not None:
+    if connection is not None and tool.kind != "code":
         await connections.set_status(db, connection.id, "connected")
     return _scrub_value(result, secret_values)
 
 
-async def try_http(
+@dataclass(frozen=True)
+class DraftRun:
+    ok: bool
+    output: Any
+    error: str | None
+    requests: list[RequestRecord]
+    logs: str
+
+
+async def run_draft(
     db: Database,
-    config: HttpToolConfig,
+    config: CodeToolConfig,
     inputs: dict[str, Any],
     *,
+    input_schema: dict[str, Any],
+    secrets: list[str],
     connection_id: str | None,
-    secret_names: list[str],
-) -> http.HttpResponse:
-    """Send a draft http tool's request without saving it; any status comes back.
-    Raises ToolError, scrubbed, if it can't be sent."""
-    secret_values: dict[str, str] = {}
-    allowed_hosts = None
-    connection = None
-    if secret_names:
-        draft = Tool.model_construct(name="draft", kind="http", secrets=secret_names, connection_id=connection_id)
-        connection = await _connection(db, draft)
-        secret_values = await _load_secrets(db, draft, connection)
-        allowed_hosts = connection.allowed_hosts
+) -> DraftRun:
+    """Run code that isn't saved. The caller must have the user's approval for what it
+    may reach (agent/tools/code.py). Raises ToolError if it can't start."""
+    draft = Tool.model_construct(name="draft", kind="code", secrets=secrets, connection_id=connection_id)
+    connection = await _connection(db, draft)
+    secret_values = await _load_secrets(db, draft, connection)
     try:
-        response = await http.send(config, inputs, secret_values, allowed_hosts=allowed_hosts)
-    except Exception as exc:
-        raise ToolError(_scrub(f"{type(exc).__name__}: {exc}", secret_values)) from None
-    if connection is not None and (response.status == 401 or (response.status == 403 and connection.type != "oauth")):
-        await connections.set_status(
-            db, connection.id, "needs_reauth", error=f"rejected the key (HTTP {response.status})"
-        )
-    return http.HttpResponse(response.status, _scrub_value(response.body, secret_values))
+        result = await _sandbox(db, config, input_schema, inputs, secret_values, connection)
+    except SandboxError as exc:
+        return DraftRun(False, None, _scrub(str(exc), secret_values), exc.requests, exc.logs)
+    return DraftRun(
+        True, _scrub_value(result.output, secret_values), None, result.requests, result.logs
+    )
 
 
 async def resolve_inputs(db: Database, inputs: Any, *, at: datetime | None = None) -> Any:
@@ -259,9 +367,10 @@ class RunResult:
 
 async def _run(db: Database, automation: Automation) -> bool:
     inputs = await resolve_inputs(db, automation.inputs)
-    output = await call_tool(db, automation.tool, inputs)
+    origins = await flows.made_from(db, automation)
+    output = await call_tool(db, automation.tool, inputs, automation=automation)
     return await state.write(
-        db, automation.output_key, output, source=source_for(automation.id)
+        db, automation.output_key, output, source=source_for(automation.id), origins=origins
     )
 
 
@@ -277,13 +386,19 @@ async def run_automation(
             changed = await asyncio.wait_for(_run(db, automation), timeout)
     except TimeoutError:
         status, error = "timeout", f"timed out after {timeout:g}s"
+    except NeedsApproval as exc:
+        status, error = "error", str(exc)
+        if automation.status != "needs_approval":
+            await automations.set_status(db, automation.id, "needs_approval")
+            automation.status = "needs_approval"
     except ToolError as exc:
         status, error = "error", str(exc)
     except Exception as exc:
         log.exception("automation %s crashed", automation.id)
         status, error = "error", f"internal error: {type(exc).__name__}"
 
-    if status != "ok":
+    # Paused for approval: its last value stays as it was.
+    if status != "ok" and automation.status != "needs_approval":
         await state.mark_stale(db, source=source_for(automation.id))
     await automations.record_run(db, automation.id, status, error=error)
     log.info("automation %r (%s): %s%s", automation.name, automation.id,

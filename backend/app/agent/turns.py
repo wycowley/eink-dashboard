@@ -18,6 +18,7 @@ from app.llm.client import API_KEY_SECRETS, LLMProvider, get_provider
 from app.llm.usage import Caller, calling_as
 from app.models import RequestResult, SecretRequest, SignInRequest, Turn, UserRequest
 from app.runtime.scheduler import Runner
+from app.services import approvals as approval_service
 from app.services import connections as connection_service
 from app.services.errors import UserRequestError
 from app.services.journal import Journal
@@ -46,6 +47,7 @@ class LLMNotConfigured(Exception):
 @dataclass
 class _Pending:
     thread_id: str
+    turn_id: str
     request: UserRequest
     answer: asyncio.Future[RequestResult]
 
@@ -145,7 +147,7 @@ class TurnManager:
                         db=self._db,
                         runner=self._runner,
                         journal=Journal(self._db, turn.id),
-                        ask_user=self._asker(turn.thread_id, events.put),
+                        ask_user=self._asker(turn, events.put),
                         relay_url=self._settings.oauth_relay_url,
                         origin=origin,
                         oauth_callbacks=self._oauth_callbacks,
@@ -195,11 +197,11 @@ class TurnManager:
     # --- cards the agent asks the user to answer -------------------------------
 
     def _asker(
-        self, thread_id: str, emit: Callable[[dict[str, Any]], Awaitable[None]]
+        self, turn: Turn, emit: Callable[[dict[str, Any]], Awaitable[None]]
     ) -> Callable[[UserRequest], Awaitable[RequestResult]]:
         async def ask(request: UserRequest) -> RequestResult:
             answer: asyncio.Future[RequestResult] = asyncio.get_running_loop().create_future()
-            self._pending[request.id] = _Pending(thread_id, request, answer)
+            self._pending[request.id] = _Pending(turn.thread_id, turn.id, request, answer)
             result: RequestResult = "timed_out"
             try:
                 await emit({"type": "user_request", "request": request.model_dump(mode="json")})
@@ -245,6 +247,8 @@ class TurnManager:
             raise UserRequestError("finish signing in on the provider's page")
         elif value is not None:
             raise UserRequestError("this request doesn't take a value")
+        elif request.review is not None:
+            await approval_service.record(self._db, request.review, turn_id=pending.turn_id)
         if not pending.answer.done():
             pending.answer.set_result(result)
 

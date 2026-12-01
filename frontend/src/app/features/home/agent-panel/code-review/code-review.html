@@ -1,0 +1,58 @@
+@if (review(); as shown) {
+  @if (shown.kind === 'tool') {
+    <section>
+      <h4>{{ !shown.is_edit ? 'Code' : changed() ? 'Code changes' : 'Code (unchanged)' }}</h4>
+      <ng-container *ngTemplateOutlet="code" />
+    </section>
+    <section>
+      <h4>Test</h4>
+      @if (shown.test; as test) {
+        <p [class.failed]="!test.ok">{{ test.ok ? 'This exact code ran without errors.' : 'This exact code failed its test.' }}</p>
+        <dl>
+          <div>
+            <dt>Inputs</dt>
+            <dd>{{ test.inputs }}</dd>
+          </div>
+          <div>
+            <dt>{{ test.ok ? 'Result' : 'Error' }}</dt>
+            <dd>{{ test.output }}</dd>
+          </div>
+          @for (request of test.requests; track $index) {
+            <div>
+              <dt>{{ request.method }}</dt>
+              <dd>{{ request.url }} → {{ request.status ?? request.error }}</dd>
+            </div>
+          }
+          @if (test.logs) {
+            <div>
+              <dt>Printed</dt>
+              <dd>{{ test.logs }}</dd>
+            </div>
+          }
+        </dl>
+      } @else {
+        <p class="failed">This code hasn't been tested.</p>
+      }
+    </section>
+  } @else {
+    <details>
+      <summary>{{ shown.kind === 'automation' ? "Show the tool's code" : 'Show the code' }}</summary>
+      <ng-container *ngTemplateOutlet="code" />
+    </details>
+  }
+}
+
+<ng-template #code>
+  <div class="code" tabindex="0" role="region" aria-label="Code to review">
+    @for (line of lines(); track $index) {
+      <div class="line" [class]="line.kind">
+        <span class="number" aria-hidden="true">{{ line.number ?? '' }}</span>
+        <span class="sign" aria-hidden="true">{{ line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : '' }}</span>
+        @if (line.kind !== 'same') {
+          <span class="sr">{{ line.kind }}: </span>
+        }
+        <code>{{ line.text }}</code>
+      </div>
+    }
+  </div>
+</ng-template>

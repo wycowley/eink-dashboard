@@ -38,8 +38,8 @@ def _values(data: ToolCreate) -> tuple:
     )
 
 
-async def create(db: Database, data: ToolCreate) -> Tool:
-    tool_id, ts = new_id(), now()
+async def create(db: Database, data: ToolCreate, *, tool_id: str | None = None) -> Tool:
+    tool_id, ts = tool_id or new_id(), now()
     await db.execute(
         f"INSERT INTO tools (id, {_COLUMNS}, created_at, updated_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

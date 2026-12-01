@@ -5,10 +5,18 @@
     @for (detail of request().details; track $index) {
       <div>
         <dt>{{ detail.label }}</dt>
-        <dd>{{ detail.value }}</dd>
+        <dd>
+          @if (detail.previous !== null) {
+            <del>{{ detail.previous }}</del>
+          }
+          {{ detail.value }}
+        </dd>
       </div>
     }
   </dl>
+}
+@if (request().review; as review) {
+  <app-code-review [review]="review" />
 }
 @if (request().warning) {
   <p class="warning">

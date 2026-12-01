@@ -37,8 +37,10 @@ def _values(data: AutomationCreate) -> tuple:
     )
 
 
-async def create(db: Database, data: AutomationCreate) -> Automation:
-    automation_id, ts = new_id(), now()
+async def create(
+    db: Database, data: AutomationCreate, *, automation_id: str | None = None
+) -> Automation:
+    automation_id, ts = automation_id or new_id(), now()
     await db.execute(
         "INSERT INTO automations (id, name, description, schedule, tool, inputs, output_key, "
         "enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

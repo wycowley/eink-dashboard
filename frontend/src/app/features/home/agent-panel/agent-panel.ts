@@ -15,7 +15,10 @@ const QUIET_TOOLS = new Set([SECRET_TOOL]);
 /** What the user sees for a step, when its name alone would be jargon. */
 const TOOL_LABELS: Record<string, string> = {
   web_search: 'Searched the web',
+  // Only in older chats.
   try_http_request: 'Tried the connection',
+  test_code: 'Tested the code',
+  create_code_tool: 'Saved the tool',
   list_integrations: 'Checked your connections',
   connect_mcp_server: 'Connected the service',
 };

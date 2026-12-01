@@ -8,7 +8,7 @@ export interface StateRef {
   $state: string;
 }
 
-export type AutomationStatus = 'active' | 'blocked';
+export type AutomationStatus = 'active' | 'blocked' | 'needs_approval';
 export type RunStatus = 'ok' | 'error' | 'timeout';
 
 export interface AutomationCreate {

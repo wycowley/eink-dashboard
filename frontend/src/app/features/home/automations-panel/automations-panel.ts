@@ -28,6 +28,8 @@ function statusOf(a: Automation, now: number): { text: string; tone: 'ok' | 'war
   if (!a.enabled) return { text: 'Paused', tone: 'off' };
   if (a.status === 'blocked')
     return { text: 'Waiting on a connection that needs attention', tone: 'warn' };
+  if (a.status === 'needs_approval')
+    return { text: 'Waiting for your approval. Ask the agent to show it', tone: 'warn' };
   if (!a.last_run_at) return { text: 'Hasn’t run yet', tone: 'off' };
   const when = since(a.last_run_at, now);
   if (a.last_run_status === 'ok') return { text: `Worked ${when}`, tone: 'ok' };

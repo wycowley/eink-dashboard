@@ -1,14 +1,14 @@
 """The user's own tools (weather, calendar, MCP, ...) as the agent sees them:
 deferred namespaces it finds with hosted tool search, run through the executor."""
 
-import asyncio
 import json
 from typing import Any
 
 from app.db import namespaces, tools
 from app.db.database import Database
-from app.runtime.executor import ToolError, call_tool
+from app.runtime.executor import ToolError
 
+from .calls import Ask, call_user_tool
 from .tools.base import format_output
 
 # Not offered to the agent, which is already an LLM.
@@ -48,7 +48,9 @@ class UserTools:
     def has(self, name: str) -> bool:
         return name in self._names
 
-    async def call(self, name: str, arguments: str) -> tuple[bool, str]:
+    async def call(
+        self, name: str, arguments: str, *, ask: Ask | None = None
+    ) -> tuple[bool, str]:
         """Returns (ok, output). Never raises: errors go back to the model as text."""
         try:
             inputs = json.loads(arguments or "{}")
@@ -57,7 +59,9 @@ class UserTools:
         if not isinstance(inputs, dict):
             return False, "invalid arguments: expected a JSON object"
         try:
-            result = await asyncio.wait_for(call_tool(self._db, name, inputs), self._timeout)
+            result = await call_user_tool(
+                self._db, name, inputs, ask=ask, timeout=self._timeout
+            )
         except TimeoutError:
             return False, f"timed out after {self._timeout:g}s"
         except ToolError as exc:

@@ -23,7 +23,7 @@ Design for the conversational agent. Status: **steps 1 to 5 and the API-key and 
 | Put an answer straight on the display                                        | none: `show_on_display` is always available |
 | Use connected tools directly ("what's on my calendar tomorrow?")             | none: user tools via `tool_search` |
 
-The agent creates `http` tools only. Builtins stay Python in source control. **Later** the agent will also write `code` tools (arbitrary Python run in the sandbox); that is out of scope now, but nothing here should assume tools are declarative.
+The agent writes `code` tools: Python run in [the sandbox](BACKEND.md#code-tools), reviewed by the user. Builtins stay Python in source control. Existing `http` tools still run but can't be created or changed.
 
 ## The loop
 
@@ -53,7 +53,7 @@ Everything in the tool registry (weather, calendar, MCP tools), loaded fresh at 
 - A call that arrives with a namespace goes to a user tool; one without goes to an agent tool.
 - A user tool call has the same timeout as an automation run.
 
-Planned: tools with side effects (send an email, create an event) carry a flag, and the loop pauses to ask the user to confirm before running one, with an approval card (below). Not built yet, because every tool that exists today only reads.
+A code tool with network access asks before a call whose inputs aren't its saved defaults (`agent/calls.py`). Planned: the same for MCP tools that aren't read-only, which run without asking today.
 
 ### Asking the user
 
@@ -62,7 +62,7 @@ An agent tool can pause the turn to show a card in the chat with `ctx.ask_user(r
 | Kind       | Card                                                    | Results                             | Used by                               |
 | ---------- | ------------------------------------------------------- | ----------------------------------- | ------------------------------------- |
 | `secret`   | secure key input, the hosts it may be sent to           | `saved`, `approved` (hosts only)    | `request_api_key`                     |
-| `approval` | title, summary, detail rows, optional warning; Approve / Decline | `approved`, `declined`     | `connect_mcp_server`, tools with side effects (planned) |
+| `approval` | title, summary, detail rows, optional warning, optional code to review (approving it records [the approval](BACKEND.md#approvals)); Approve / Decline | `approved`, `declined`     | `connect_mcp_server`, code tools, their automations and calls |
 | `sign_in`  | opens the provider's page in a new tab; closed by `/oauth/callback` | `approved` (signed in), `declined` (refused on the provider's site) | `connect_mcp_server` |
 
 Every kind can also end `cancelled` (a skipped key) or `timed_out`.
@@ -124,7 +124,7 @@ A skill holds everything about its subject, reads and edits, so the tools sent o
 
 | Skill          | Guide covers                                                                            | Tools cover                                                  |
 | -------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `integrations` | Researching an API, HTTP tool definition, namespaces, secret naming, failures, OAuth sign-in, MCP servers | `list_integrations`, `get_tool`, `request_api_key`, `start_oauth`, `connect_mcp_server`, `try_http_request`, create/update/delete tool, `test_tool`, `undo_changes`, hosted `web_search` |
+| `integrations` | Researching an API, writing and testing code, namespaces, secret naming, failures, OAuth sign-in, MCP servers | `list_integrations`, `get_tool`, `request_api_key`, `start_oauth`, `connect_mcp_server`, `test_code`, `create_code_tool`, update/delete tool, `test_tool`, `undo_changes`, hosted `web_search` |
 | `automations`  | Triggers, `{"$state": key}` and `{"$now": ...}` inputs, chaining through state, when to use `llm_transform` | list, get, create, update, delete, run now, `undo_changes` |
 | `layout`       | 800×480 four-gray design rules, template rules, grid, conditions                        | screens, widgets, placements, `view_screen`, `undo_changes` |
 
@@ -268,4 +268,3 @@ A skill can carry provider-hosted tools (`Skill.hosted_tools`); `integrations` a
 ## Not now
 
 - **Judge:** not being built yet. When it is, it runs only on request, never automatically after a layout edit.
-- **Code tools:** the agent writing sandboxed Python tools.

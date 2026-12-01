@@ -144,6 +144,17 @@ def pick(body: Any, path: str | None) -> Any:
     return value
 
 
+async def read_text(response: httpx2.Response) -> str:
+    """The body of a streamed response, up to MAX_RESPONSE_BYTES."""
+    chunks, size = [], 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > MAX_RESPONSE_BYTES:
+            raise HttpToolError("the response is larger than 2 MB", response.status_code)
+        chunks.append(chunk)
+    return b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
+
+
 async def send(
     config: HttpToolConfig,
     inputs: dict[str, Any],
@@ -182,13 +193,7 @@ async def send(
                     "use that URL instead",
                     response.status_code,
                 )
-            chunks, size = [], 0
-            async for chunk in response.aiter_bytes():
-                size += len(chunk)
-                if size > MAX_RESPONSE_BYTES:
-                    raise HttpToolError("the response is larger than 2 MB", response.status_code)
-                chunks.append(chunk)
-            raw = b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
+            raw = await read_text(response)
             status = response.status_code
     try:
         parsed: Any = json.loads(raw)

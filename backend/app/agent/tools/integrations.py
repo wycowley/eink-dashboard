@@ -1,36 +1,28 @@
 """Tools of the `integrations` skill: the user's services, their tools and keys.
 No tool here reads or returns a secret value."""
 
-import json
 from typing import Any
 
 from pydantic import Field
 
 from app.db import connections, namespaces, tools
 from app.db.database import new_id
-from app.models import HttpToolConfig, NamespaceCreate, SecretRequest, ToolCreate
+from app.models import SecretRequest, Tool, ToolCreate
 from app.models.common import Model
 from app.models.connection import normalize_hosts
 from app.models.namespace import NAME_PATTERN
-from app.runtime.executor import ToolError, call_tool, try_http
+from app.runtime.executor import ToolError
 from app.services import connections as connection_service
 from app.services import tools as service
 from app.services.tools import ToolPatch
-from app.tools.http import infer_schema, pick
 
+from ..calls import call_user_tool
 from .base import AgentTool, ToolContext
+from .code import CODE_TOOLS, preview, update_code_tool
 from .mcp import CONNECT_MCP_SERVER
 from .oauth import START_OAUTH, describe as describe_sign_ins
 from .read import NoInput
 from .undo import UNDO_CHANGES
-
-PREVIEW_CHARS = 6_000
-
-
-def _preview(value: Any) -> str:
-    text = value if isinstance(value, str) else json.dumps(value, default=str)
-    return text if len(text) <= PREVIEW_CHARS else text[:PREVIEW_CHARS] + " [truncated]"
-
 
 class NameInput(Model):
     name: str = Field(description="The tool's name.")
@@ -57,43 +49,6 @@ class RequestApiKeyInput(Model):
     replace: bool = Field(
         default=False, description="Ask even if a key is stored, e.g. after it was rejected."
     )
-
-
-class TryRequestInput(HttpToolConfig):
-    inputs: dict[str, Any] = Field(
-        default_factory=dict, description="Values for the `{name}` placeholders."
-    )
-    connection_id: str | None = Field(
-        default=None, description="The connection whose secrets fill `{secret:name}`."
-    )
-    secrets: list[str] = Field(
-        default_factory=list, description="The secret names the request uses."
-    )
-
-
-class CreateHttpToolInput(Model):
-    name: str = Field(pattern=NAME_PATTERN, description='e.g. "wmata_next_trains".')
-    description: str = Field(
-        description="What it does and when to use it, for search. One or two sentences."
-    )
-    namespace: str = Field(
-        pattern=NAME_PATTERN, description='The service it belongs to, e.g. "wmata".'
-    )
-    namespace_description: str | None = Field(
-        default=None,
-        description="Required when the namespace is new: one sentence about the service.",
-    )
-    input_schema: dict[str, Any] = Field(
-        description="JSON Schema object; one property per `{name}` placeholder, each with a "
-        "description, and `default` where there is a sensible one."
-    )
-    output_schema: dict[str, Any] = Field(
-        default_factory=dict,
-        description="The output_schema try_http_request returned, with descriptions added.",
-    )
-    connection_id: str | None = None
-    secrets: list[str] = Field(default_factory=list)
-    config: HttpToolConfig
 
 
 class UpdateToolInput(Model):
@@ -186,66 +141,26 @@ async def _request_api_key(ctx: ToolContext, data: RequestApiKeyInput) -> dict[s
     }
 
 
-async def _try_request(ctx: ToolContext, data: TryRequestInput) -> dict[str, Any]:
-    config = HttpToolConfig.model_validate(data.model_dump(include=set(HttpToolConfig.model_fields)))
-    try:
-        response = await try_http(
-            ctx.db,
-            config,
-            data.inputs,
-            connection_id=data.connection_id,
-            secret_names=data.secrets,
-        )
-    except ToolError as exc:
-        return {"ok": False, "error": str(exc)}
-    result: dict[str, Any] = {"status": response.status, "ok": 200 <= response.status < 300}
-    if not result["ok"]:
-        result["body"] = _preview(response.body)
-        return result
-    try:
-        picked = pick(response.body, config.response_path)
-    except Exception as exc:
-        result["error"] = str(exc)
-        if isinstance(response.body, dict):
-            result["top_level_keys"] = list(response.body)[:50]
-        return result
-    result["body"] = _preview(picked)
-    result["output_schema"] = infer_schema(picked)
-    return result
-
-
-async def _create_http_tool(ctx: ToolContext, data: CreateHttpToolInput) -> dict[str, Any]:
-    namespace = await namespaces.get_by_name(ctx.db, data.namespace)
-    if namespace is None:
-        if not data.namespace_description:
-            raise ValueError(f"namespace {data.namespace!r} is new: give namespace_description")
-        namespace = await service.create_namespace(
-            ctx.db,
-            NamespaceCreate(name=data.namespace, description=data.namespace_description),
-            journal=ctx.journal,
-        )
-    tool = await service.create(
-        ctx.db,
-        ToolCreate(
-            name=data.name,
-            description=data.description,
-            kind="http",
-            namespace_id=namespace.id,
-            input_schema=data.input_schema,
-            output_schema=data.output_schema,
-            secrets=data.secrets,
-            connection_id=data.connection_id,
-            config=data.config.model_dump(),
-        ),
-        journal=ctx.journal,
-    )
-    return tool.model_dump(mode="json")
-
-
 async def _update_tool(ctx: ToolContext, data: UpdateToolInput) -> dict[str, Any]:
     tool = await service.get_by_name(ctx.db, data.name)
-    updated = await service.patch(ctx.db, tool.id, data.changes, journal=ctx.journal)
+    changed = service.patched(tool, data.changes)
+    if tool.kind == "code":
+        return await update_code_tool(ctx, tool, changed)
+    if tool.kind == "http" and changed.model_copy(update=_names(tool)) != tool_fields(tool):
+        raise ValueError(
+            "older tools can only be renamed or described differently; save a code tool that "
+            "replaces this one, then delete it"
+        )
+    updated = await service.update(ctx.db, tool.id, changed, journal=ctx.journal)
     return updated.model_dump(mode="json")
+
+
+def tool_fields(tool: Tool) -> ToolCreate:
+    return ToolCreate.model_validate(tool.model_dump(include=set(ToolCreate.model_fields)))
+
+
+def _names(tool: Tool) -> dict[str, Any]:
+    return {f: getattr(tool, f) for f in ("name", "description", "namespace_id", "output_schema")}
 
 
 async def _delete_tool(ctx: ToolContext, data: NameInput) -> str:
@@ -261,10 +176,10 @@ async def _delete_tool(ctx: ToolContext, data: NameInput) -> str:
 async def _test_tool(ctx: ToolContext, data: TestToolInput) -> dict[str, Any]:
     await service.get_by_name(ctx.db, data.name)
     try:
-        output = await call_tool(ctx.db, data.name, data.inputs)
+        output = await call_user_tool(ctx.db, data.name, data.inputs, ask=ctx.ask_user)
     except ToolError as exc:
         return {"ok": False, "error": str(exc)}
-    return {"ok": True, "output": _preview(output)}
+    return {"ok": True, "output": preview(output)}
 
 
 INTEGRATION_TOOLS = [
@@ -281,7 +196,7 @@ INTEGRATION_TOOLS = [
     ),
     AgentTool(
         name="get_tool",
-        description="One tool's full definition: schemas, request config, connection.",
+        description="One tool's full definition: schemas, code or config, connection.",
         input_model=NameInput,
         handler=_get_tool,
     ),
@@ -296,40 +211,30 @@ INTEGRATION_TOOLS = [
         input_model=RequestApiKeyInput,
         handler=_request_api_key,
     ),
-    AgentTool(
-        name="try_http_request",
-        description=(
-            "Send a draft request without saving anything. `{name}` placeholders are filled "
-            "from `inputs`, `{secret:name}` from the connection. Returns the status, the "
-            "body (after response_path) and an inferred output_schema."
-        ),
-        input_model=TryRequestInput,
-        handler=_try_request,
-    ),
-    AgentTool(
-        name="create_http_tool",
-        description=(
-            "Save a working request as a tool the user's automations and chats can use. "
-            "Creates its namespace if new."
-        ),
-        input_model=CreateHttpToolInput,
-        handler=_create_http_tool,
-    ),
+    *CODE_TOOLS,
     AgentTool(
         name="update_tool",
-        description="Change an http tool. Only the fields given change.",
+        description=(
+            "Change a tool. Only the fields given change. The user reviews changes to a code "
+            "tool first; test them with test_code before. `config` is replaced as a whole. "
+            "Returns result: saved, declined or timed_out, and the automations that now wait "
+            "for approval."
+        ),
         input_model=UpdateToolInput,
         handler=_update_tool,
     ),
     AgentTool(
         name="delete_tool",
-        description="Delete an http tool. Refused while an automation uses it.",
+        description="Delete a tool. Refused while an automation uses it.",
         input_model=NameInput,
         handler=_delete_tool,
     ),
     AgentTool(
         name="test_tool",
-        description="Run a saved tool once with these inputs and return its output.",
+        description=(
+            "Run a saved tool once with these inputs and return its output. Asks the user first "
+            "for a networked code tool, unless the inputs are its defaults."
+        ),
         input_model=TestToolInput,
         handler=_test_tool,
     ),

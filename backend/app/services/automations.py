@@ -40,11 +40,17 @@ async def get(db: Database, automation_id: str) -> Automation:
 
 
 async def create(
-    db: Database, runner: Runner, data: AutomationCreate, *, journal: Journal | None = None
+    db: Database,
+    runner: Runner,
+    data: AutomationCreate,
+    *,
+    automation_id: str | None = None,
+    journal: Journal | None = None,
 ) -> Automation:
+    """`automation_id`: the id it was approved under."""
     await check_tool_exists(db, data.tool)
     await check_no_cycle(db, data, replacing=None)
-    automation = await automations.create(db, data)
+    automation = await automations.create(db, data, automation_id=automation_id)
     await record(journal, "automation", automation.id, None, automation)
     await start_if_inputs_exist(db, runner, automation)
     return automation
@@ -79,11 +85,14 @@ async def patch(
     journal: Journal | None = None,
 ) -> Automation:
     """Change only the fields set in `changes`."""
-    current = await get(db, automation_id)
+    data = patched(await get(db, automation_id), changes)
+    return await update(db, runner, automation_id, data, journal=journal)
+
+
+def patched(current: Automation, changes: AutomationPatch) -> AutomationCreate:
     fields = current.model_dump(include=set(AutomationCreate.model_fields))
     fields.update(changes.model_dump(exclude_unset=True))
-    data = AutomationCreate.model_validate(fields)
-    return await update(db, runner, automation_id, data, journal=journal)
+    return AutomationCreate.model_validate(fields)
 
 
 async def delete(db: Database, automation_id: str, *, journal: Journal | None = None) -> None:
