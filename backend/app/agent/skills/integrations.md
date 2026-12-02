@@ -90,7 +90,6 @@ To pass data the dashboard already has, use `{"$state": key}` in the test's inpu
 - **The key may only be sent to ...**: the URL's host isn't one the user approved. Use the documented host, or call `request_api_key` again with the new host so the user can approve it.
 - **Declined**: the user said no. Ask what they'd like instead; don't try another way around.
 - **isn't one of this tool's hosts**: declare the host, if it is the documented one. The user is asked again.
-- **Older tools** (kind `http`) can't be changed. Save a code tool that replaces one, point its automations at it with `update_automation`, then delete it.
 - **429**: rate limited. Run it less often.
 - **A broken connection** (`needs_reauth` in `list_integrations`): ask for a new key with `replace: true`, or for a sign-in connection call `start_oauth` again. Its tools keep working once it is fixed.
 - If an approach is wrong, `undo_changes` and start over. Never leave a broken tool behind.

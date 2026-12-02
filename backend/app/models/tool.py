@@ -12,23 +12,11 @@ from .common import Model, Stored
 from .connection import normalize_hosts
 from .namespace import NAME_PATTERN
 
-ToolKind = Literal["builtin", "http", "mcp", "code"]
-StoredToolKind = Literal["http", "mcp", "code"]
+ToolKind = Literal["builtin", "mcp", "code"]
+StoredToolKind = Literal["mcp", "code"]
 
 SecretPlace = Literal["url", "query", "body"]
 HttpMethod = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
-
-
-class HttpToolConfig(Model):
-    """`{name}` placeholders are filled from inputs, `{secret:name}` from secrets."""
-
-    method: HttpMethod = "GET"
-    url: str
-    query: dict[str, str] = Field(default_factory=dict)
-    headers: dict[str, str] = Field(default_factory=dict)
-    body: Any = None
-    # Dotted path into the JSON response, e.g. "data.items".
-    response_path: str | None = None
 
 
 class McpToolConfig(Model):
@@ -78,7 +66,6 @@ class BuiltinToolConfig(Model):
 
 TOOL_CONFIG_MODELS: dict[str, type[Model]] = {
     "builtin": BuiltinToolConfig,
-    "http": HttpToolConfig,
     "mcp": McpToolConfig,
     "code": CodeToolConfig,
 }

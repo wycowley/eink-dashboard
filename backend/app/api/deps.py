@@ -8,6 +8,7 @@ from app.db.database import Database
 from app.display.loop import Display
 from app.display.selection import Selector
 from app.runtime.scheduler import Runner
+from app.services.sign_in import SignIns
 
 
 def get_db(request: Request) -> Database:
@@ -50,3 +51,10 @@ def get_panel(request: Request) -> Display | None:
 
 
 Panel = Annotated[Display | None, Depends(get_panel)]
+
+
+def get_sign_ins(request: Request) -> SignIns:
+    return request.app.state.sign_ins
+
+
+ConnectionSignIns = Annotated[SignIns, Depends(get_sign_ins)]

@@ -151,6 +151,8 @@ async def _restore(db: Database, runner: Runner, change: Change) -> None:
             if await placements.restore(db, before["screen_id"], placement) is None:
                 raise _Skip("its screen no longer exists")
         case "tool":
+            if before["kind"] == "http":
+                raise _Skip("tools of that kind no longer exist")
             await tools.restore(db, Tool.model_validate(before))
         case "namespace":
             await namespaces.restore(db, Namespace.model_validate(before))

@@ -429,3 +429,24 @@ async def test_secrets_need_a_host_they_may_go_to(db, ns):
         await tool_service.create(
             db, _tool(ns, config={"hosts": ["evil.test"]}, secrets=["x_token"], connection_id=conn.id)
         )
+
+
+@pytest.mark.parametrize(
+    "kind, code, hint",
+    [
+        ("api_key", 401, "rejected the key"),
+        ("api_key", 403, "rejected the key"),
+        ("oauth", 401, "rejected the key"),
+        ("oauth", 403, "may not have allowed"),
+        ("api_key", 500, ""),
+    ],
+)
+def test_a_refused_key_says_what_to_do(kind, code, hint):
+    from app.models import Connection
+    from app.tools.sandbox import RequestRecord
+
+    conn = Connection.model_construct(type=kind, display_name="X")
+    said = executor._rejected(conn, [RequestRecord("GET", "u", status=code, secrets=["k"])])
+    assert hint in said and bool(said) == bool(hint)
+    # Only requests that carried a secret count.
+    assert executor._rejected(conn, [RequestRecord("GET", "u", status=code)]) == ""

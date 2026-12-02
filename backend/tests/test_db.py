@@ -35,13 +35,13 @@ async def test_tool_crud(db):
     data = ToolCreate(
         name="todoist_tasks",
         description="List open Todoist tasks",
-        kind="http",
+        kind="code",
         namespace_id=ns.id,
         secrets=["todoist_api_key"],
-        config={"url": "https://api.todoist.com/rest/v2/tasks"},
+        config={"source": "async def run(inputs, ctx):\n    return 1", "hosts": ["api.todoist.com"]},
     )
     tool = await tools.create(db, data)
-    assert tool.config["url"].startswith("https://")
+    assert tool.config["hosts"] == ["api.todoist.com"]
     assert (await tools.get_by_name(db, "todoist_tasks")).id == tool.id
 
     updated = await tools.update(db, tool.id, data.model_copy(update={"description": "x"}))
@@ -55,7 +55,7 @@ async def test_tool_crud(db):
 def test_tool_config_validated_per_kind():
     with pytest.raises(ValidationError):
         ToolCreate(
-            name="bad", description="", kind="http", namespace_id="n", config={"method": "GET"}
+            name="bad", description="", kind="code", namespace_id="n", config={"hosts": []}
         )
 
 
@@ -71,9 +71,9 @@ async def test_namespace_crud_and_tool_grouping(db):
         ToolCreate(
             name="forecast",
             description="Daily forecast for a location",
-            kind="http",
+            kind="code",
             namespace_id=weather.id,
-            config={"url": "https://api.open-meteo.com/v1/forecast"},
+            config={"source": "async def run(inputs, ctx):\n    return 1"},
         ),
     )
     assert [t.name for t in await tools.list_by_namespace(db, weather.id)] == ["forecast"]
@@ -99,9 +99,9 @@ async def test_tool_requires_existing_namespace(db):
             ToolCreate(
                 name="orphan",
                 description="x",
-                kind="http",
+                kind="code",
                 namespace_id="missing",
-                config={"url": "https://example.com"},
+                config={"source": "async def run(inputs, ctx):\n    return 1"},
             ),
         )
 
@@ -150,8 +150,8 @@ async def test_namespace_migration_parks_existing_tools(tmp_path):
         await conn.execute("PRAGMA user_version = 1")
     await db.migrate()
 
-    tool = await tools.get(db, "t1")
-    assert tool.namespace_id == "uncategorized"
+    # Old http tools are gone; their namespace was still made.
+    assert await tools.get(db, "t1") is None
     assert (await namespaces.get(db, "uncategorized")).name == "uncategorized"
     auto = await automations.get(db, "a1")
     assert (auto.tool, auto.inputs, auto.output_key) == ("weather", {"location": "Provo"}, "w")

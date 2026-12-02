@@ -23,7 +23,7 @@ Design for the conversational agent. Status: **steps 1 to 5 and the API-key and 
 | Put an answer straight on the display                                        | none: `show_on_display` is always available |
 | Use connected tools directly ("what's on my calendar tomorrow?")             | none: user tools via `tool_search` |
 
-The agent writes `code` tools: Python run in [the sandbox](BACKEND.md#code-tools), reviewed by the user. Builtins stay Python in source control. Existing `http` tools still run but can't be created or changed.
+The agent writes `code` tools: Python run in [the sandbox](BACKEND.md#code-tools), reviewed by the user. Builtins stay Python in source control.
 
 ## The loop
 
@@ -263,7 +263,7 @@ A skill can carry provider-hosted tools (`Skill.hosted_tools`); `integrations` a
 4. Skill loading and the `automations` skill. **Done.** It can only use tools that exist (weather, `llm_transform`) until step 7.
 5. `layout` skill and `view_screen`. **Done.** Not yet tried against the live model. A built-in icon set is still to add.
 6. `show_on_display` and the takeover screen.
-7. `integrations` skill. **API keys done** (HTTP executor, host binding, key card in chat, Connections panel). **MCP done** (approval and sign-in cards, the relay, `connect_mcp_server`, the `mcp` executor). **OAuth sign-in done** for the providers defined in code (`start_oauth`, token refresh, `access_token` in http tools). **Gmail and RSS builtins done** (`gmail_messages` on the Google sign-in, `rss_items`). Next: a confirmation step for tools with side effects, and reconnecting from the Connections page.
+7. `integrations` skill. **API keys done** (code tools, host binding, key card in chat, Connections panel). **MCP done** (approval and sign-in cards, the relay, `connect_mcp_server`, the `mcp` executor). **OAuth sign-in done** for the providers defined in code (`start_oauth`, token refresh, `access_token` in code tools). **Gmail and RSS builtins done** (`gmail_messages` on the Google sign-in, `rss_items`). Next: a confirmation step for tools with side effects, and reconnecting from the Connections page.
 
 ## Not now
 

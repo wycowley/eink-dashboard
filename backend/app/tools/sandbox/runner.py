@@ -14,7 +14,7 @@ from typing import Any
 import pydantic_monty as monty
 
 from app.models import CodeToolConfig
-from app.tools.http import with_defaults
+from app.tools.schema import with_defaults
 
 from .fetch import Fetcher, RequestRecord
 

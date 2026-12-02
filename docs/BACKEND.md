@@ -85,14 +85,13 @@ Callers (automations, the "test this tool" endpoint, agents) go through the regi
 | Kind | Where it lives | Examples |
 |---|---|---|
 | `builtin` | Python in `tools/builtin/`, in source control | weather, `rss_items`, `gmail_messages`, `llm_transform` |
-| `http` | Declarative definition in SQLite, run by `tools/http.py` | an API the user describes to the agent |
 | `mcp` | A remote MCP server's tools, saved when it is connected; the server is the tool's `mcp` connection. Called by `tools/mcp.py` | Notion, GitHub |
-| `code` | User- or LLM-written Python in SQLite, run by `tools/sandbox/` | a custom scraper |
+| `code` | User- or LLM-written Python in SQLite, run by `tools/sandbox/` | an API the user describes to the agent, a custom scraper |
 
 ```
 app/tools/
   base.py          # Tool interface + registry
-  http.py          # executor for declarative HTTP tools: placeholders, host binding, response_path
+  schema.py        # input defaults, output schema from a sample
   mcp.py           # generic remote MCP client on the MCP SDK: list_tools, call_tool
   builtin/
     weather.py
@@ -108,7 +107,7 @@ app/tools/
 ```
 
 - **Every tool belongs to a namespace** (a service or API, under ~10 tools). Agents get them as Responses API `namespace` entries with `defer_loading: true` plus `tool_search`, so namespace and tool descriptions are what make tools findable. Namespaces are separate from connections.
-- **Builtins register themselves** with a decorator when imported. HTTP and code tools are loaded into the registry from SQLite.
+- **Builtins register themselves** with a decorator when imported. MCP and code tools are loaded into the registry from SQLite.
 - **Builtins on a sign-in** set `sign_in = SignIn(provider, access)`. Their row has no connection: the executor uses the provider's `oauth` connection and fails with a clear message if there is none or it lacks that access.
 - **Tools never read the secrets table.** The caller passes in the secrets each tool needs. This matters most for sandboxed code.
 - **Secret names are descriptive**: `weather_api_key`, never a bare `api_key`.
@@ -118,7 +117,7 @@ app/tools/
 
 ## Code tools
 
-**Built:** the sandbox (`tools/sandbox/`), approvals, and the agent's `test_code` and `create_code_tool`. **Next:** converting the remaining `http` tools, then deleting that kind. The agent can no longer create or change `http` tools, whose keyless requests had no host check.
+**Built:** the sandbox (`tools/sandbox/`), approvals, and the agent's `test_code` and `create_code_tool`. They replaced the old declarative `http` tools; migration 0014 removes any that are left.
 
 ```python
 async def run(inputs, ctx):

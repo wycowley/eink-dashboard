@@ -1,14 +1,12 @@
 """Tools and namespaces. Builtin tools are defined in code: only their connection can change."""
 
 from typing import Any
-from urllib.parse import urlsplit
 
 from app.auth import oauth
 from app.db import automations, connections, namespaces, tools
 from app.db.database import Database
-from app.models import CodeToolConfig, Connection, HttpToolConfig, Namespace, NamespaceCreate, Tool, ToolCreate
+from app.models import CodeToolConfig, Connection, Namespace, NamespaceCreate, Tool, ToolCreate
 from app.models.common import Model
-from app.tools import http
 
 from .errors import BuiltinTool, InvalidTool, NotFound, ToolInUse
 from .journal import Journal, record
@@ -81,7 +79,7 @@ async def get_by_name(db: Database, name: str) -> Tool:
 
 
 async def check(db: Database, data: ToolCreate) -> None:
-    """References exist and an http or code definition is complete and consistent."""
+    """References exist and a code definition is consistent with its connection."""
     if await namespaces.get(db, data.namespace_id) is None:
         raise InvalidTool(f"namespace {data.namespace_id} doesn't exist")
     await check_definition(db, data)
@@ -100,34 +98,6 @@ async def check_definition(db: Database, data: ToolCreate) -> None:
         raise InvalidTool("an mcp tool needs the connection of its MCP server")
     if data.kind == "code":
         _check_code(data, connection)
-    if data.kind != "http":
-        return
-
-    config = HttpToolConfig.model_validate(data.config)
-    used_inputs, used_secrets = http.placeholders(config.model_dump())
-    declared = set((data.input_schema.get("properties") or {}).keys())
-    if unknown := sorted(used_inputs - declared):
-        raise InvalidTool(f"placeholders {unknown} aren't properties of input_schema")
-    if undeclared := sorted(used_secrets - set(data.secrets)):
-        raise InvalidTool(f"secret placeholders {undeclared} aren't listed in `secrets`")
-    if unused := sorted(set(data.secrets) - used_secrets):
-        raise InvalidTool(f"secrets {unused} are listed but never used in the request")
-    if data.secrets and connection.type == "oauth" and data.secrets != [oauth.ACCESS_TOKEN]:
-        raise InvalidTool(f"a sign-in connection only provides the secret {oauth.ACCESS_TOKEN!r}")
-    if data.secrets:
-        if "{" in urlsplit(config.url).netloc:
-            raise InvalidTool("a tool that sends secrets can't have placeholders in the URL's host")
-        host = http.host_of(config.url)
-        if host not in connection.allowed_hosts:
-            allowed = ", ".join(connection.allowed_hosts) or "none yet"
-            if connection.type == "oauth":
-                raise InvalidTool(
-                    f"{connection.display_name}'s sign-in may only be sent to: {allowed}; not to {host}"
-                )
-            raise InvalidTool(
-                f"{connection.display_name}'s key may only be sent to: {allowed}; "
-                f"not to {host}. Ask the user for the key again with this host."
-            )
 
 
 def _check_code(data: ToolCreate, connection: Connection | None) -> None:

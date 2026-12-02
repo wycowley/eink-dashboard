@@ -8,7 +8,6 @@ const COLLAPSE_OVER = 5;
 
 const KIND_TEXT: Record<ToolKind, string> = {
   builtin: 'Built in',
-  http: 'Web service',
   mcp: 'Connected app',
   code: 'Custom code',
 };

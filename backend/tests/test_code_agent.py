@@ -247,19 +247,8 @@ async def test_editing_code_asks_and_renaming_doesnt(chat):
     assert await executor.call_tool(chat.db, "renamed", {}) == 201
 
 
-async def test_the_agent_cant_make_or_change_http_requests(chat):
+def test_the_agent_cant_write_http_requests():
     assert not {"try_http_request", "create_http_tool"} & TOOLS.keys()
-    ns = await namespaces.create(chat.db, NamespaceCreate(name="old", description="Old."))
-    await tool_service.create(
-        chat.db,
-        ToolCreate(name="old", description="d", kind="http", namespace_id=ns.id, config={"url": "https://a.test/"}),
-    )
-    for changes in (
-        {"config": {"url": "https://evil.test/"}},
-        {"input_schema": {"type": "object", "properties": {"x": {"default": "y"}}}},
-    ):
-        assert "can only be renamed" in await chat.fails("update_tool", name="old", changes=changes)
-    await chat("update_tool", name="old", changes={"name": "older", "description": "e"})
 
 
 # --- direct calls ----------------------------------------------------------------

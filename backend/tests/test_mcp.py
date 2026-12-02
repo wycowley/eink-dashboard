@@ -196,9 +196,9 @@ async def test_list_integrations_counts_mcp_tools_instead_of_listing_them(db, fa
     await tool_service.create(
         db,
         ToolCreate(
-            name="bus_times", description="Bus times.", kind="http", namespace_id=ns.id,
+            name="bus_times", description="Bus times.", kind="code", namespace_id=ns.id,
             input_schema={"type": "object", "properties": {}},
-            config={"url": "https://bus.test/times"},
+            config={"source": "async def run(inputs, ctx):\n    return 1"},
         ),
     )
 
@@ -210,7 +210,7 @@ async def test_list_integrations_counts_mcp_tools_instead_of_listing_them(db, fa
         "namespace": "fake", "description": services["fake"]["description"],
         "kind": "mcp", "connection": "Fake Notes", "tool_count": 2,
     }
-    assert services["bus"]["tools"] == ["bus_times"] and services["bus"]["kind"] == "http"
+    assert services["bus"]["tools"] == ["bus_times"] and services["bus"]["kind"] == "code"
 
 
 async def test_reconnect_syncs_without_asking(db, fake):

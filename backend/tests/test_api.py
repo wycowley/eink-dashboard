@@ -20,10 +20,10 @@ def test_namespaces_and_tools(client):
     tool = {
         "name": "forecast",
         "description": "Get the forecast",
-        "kind": "http",
+        "kind": "code",
         "namespace_id": ns_id,
         "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}},
-        "config": {"url": "https://example.com/{city}"},
+        "config": {"source": "async def run(inputs, ctx):\n    return inputs['city']"},
     }
     created = client.post("/api/tools", json=tool)
     assert created.status_code == 201
@@ -31,7 +31,7 @@ def test_namespaces_and_tools(client):
 
     assert client.post("/api/tools", json=tool | {"name": "x", "namespace_id": "nope"}).status_code == 422
     assert client.get("/api/tools", params={"namespace_id": ns_id}).json()[0]["id"] == tool_id
-    # http tools can't run yet: a clear 422, not a crash.
+    # Saved through the API, so not approved: a clear 422, not a crash.
     assert client.post(f"/api/tools/{tool_id}/test", json={}).status_code == 422
 
     # Can't delete a namespace that still has tools.
@@ -54,9 +54,9 @@ def test_builtin_weather_tool_is_seeded_and_readonly(client):
     body = {
         "name": "weather",
         "description": "x",
-        "kind": "http",
+        "kind": "code",
         "namespace_id": weather["namespace_id"],
-        "config": {"url": "https://example.com"},
+        "config": {"source": "async def run(inputs, ctx):\n    return 1"},
     }
     assert client.put(f"/api/tools/{weather['id']}", json=body).status_code == 409
     assert client.delete(f"/api/tools/{weather['id']}").status_code == 409

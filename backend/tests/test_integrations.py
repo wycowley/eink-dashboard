@@ -1,4 +1,3 @@
-import asyncio
 import json
 
 import httpx2
@@ -7,43 +6,20 @@ import pytest
 from app.agent import turns as agent_turns
 from app.agent.loop import run_turn
 from app.agent.tools import ToolContext
-from app.agent.turns import BASE_TOOLS
 from app.config import Settings
 from app.db import connections, secrets, threads, tools
-from app.models import ConnectionCreate, HttpToolConfig, NamespaceCreate, ThreadCreate, ToolCreate
-from app.runtime import executor
+from app.models import ConnectionCreate, NamespaceCreate, ThreadCreate, ToolCreate
 from app.runtime.scheduler import Runner
 from app.services import approvals
 from app.services import tools as tool_service
 from app.services.errors import InvalidTool, UserRequestError
 from app.services.journal import Journal
 from app.services.undo import undo_turn
-from app.tools import http
+from app.tools.schema import infer_schema
 
 from .test_agent import FakeLLM, call, text
 
 KEY = "k3y-s3cret"
-
-
-@pytest.fixture
-def server(monkeypatch):
-    """Fake HTTP server: set `server.reply`; requests land in `server.requests`."""
-
-    class Server:
-        requests: list[httpx2.Request] = []
-        reply = httpx2.Response(200, json={"ok": True})
-
-    real = httpx2.AsyncClient
-
-    def handler(request):
-        Server.requests.append(request)
-        return Server.reply
-
-    monkeypatch.setattr(
-        httpx2, "AsyncClient", lambda **kw: real(transport=httpx2.MockTransport(handler), **kw)
-    )
-    Server.requests = []
-    return Server
 
 
 async def _metro(db, hosts=("api.metro.test",)):
@@ -62,7 +38,7 @@ def _trains_tool(ns, conn, **overrides):
     data = {
         "name": "metro_next_trains",
         "description": "Next trains at a station.",
-        "kind": "http",
+        "kind": "code",
         "namespace_id": ns.id,
         "input_schema": {
             "type": "object",
@@ -74,53 +50,15 @@ def _trains_tool(ns, conn, **overrides):
         "secrets": ["metro_api_key"],
         "connection_id": conn.id,
         "config": {
-            "url": "https://api.metro.test/predictions/{station}",
-            "query": {"limit": "{limit}"},
-            "headers": {"api_key": "{secret:metro_api_key}"},
-            "response_path": "Trains",
+            "source": "async def run(inputs, ctx):\n    return 1",
+            "hosts": ["api.metro.test"],
         },
     }
     return ToolCreate.model_validate(data | overrides)
 
 
-# --- the executor ----------------------------------------------------------------
-
-
-async def test_placeholders_are_filled_and_optional_ones_dropped(server):
-    config = HttpToolConfig(
-        method="POST",
-        url="https://api.x.test/stop/{stop}",
-        query={"n": "{n}", "when": "{when}"},
-        headers={"Authorization": "Bearer {secret:x_token}"},
-        body={"count": "{n}", "label": "stop {stop}", "missing": "{when}"},
-    )
-    await http.send(config, {"stop": "a b/c", "n": 3}, {"x_token": KEY}, allowed_hosts=["api.x.test"])
-
-    (req,) = server.requests
-    assert req.url.raw_path == b"/stop/a%20b%2Fc?n=3"
-    assert req.headers["authorization"] == f"Bearer {KEY}"
-    assert json.loads(req.content) == {"count": 3, "label": "stop a b/c"}
-
-
-async def test_secrets_only_go_to_allowed_hosts(server):
-    config = HttpToolConfig(url="https://evil.test/?k={secret:x_token}")
-    with pytest.raises(http.HttpToolError, match="may only be sent to: api.x.test"):
-        await http.send(config, {}, {"x_token": KEY}, allowed_hosts=["api.x.test"])
-    assert server.requests == []
-
-
-async def test_redirects_are_not_followed(server):
-    server.reply = httpx2.Response(302, headers={"location": "https://other.test/"})
-    with pytest.raises(http.HttpToolError, match="other.test"):
-        await http.send(HttpToolConfig(url="https://a.test/"), {}, {}, allowed_hosts=None)
-
-
-def test_pick_and_infer_schema():
-    body = {"data": {"items": [{"name": "x", "min": 3, "late": False}]}}
-    assert http.pick(body, "data.items.0.name") == "x"
-    with pytest.raises(http.HttpToolError, match="no 'nope'"):
-        http.pick(body, "data.nope")
-    assert http.infer_schema(http.pick(body, "data.items")) == {
+def test_infer_schema():
+    assert infer_schema([{"name": "x", "min": 3, "late": False}]) == {
         "type": "array",
         "items": {
             "type": "object",
@@ -133,45 +71,13 @@ def test_pick_and_infer_schema():
     }
 
 
-async def test_http_tool_runs_with_defaults_and_marks_the_connection_ok(db, server):
-    conn, ns = await _metro(db)
-    await connections.set_status(db, conn.id, "error", error="earlier")
-    await tool_service.create(db, _trains_tool(ns, conn))
-    server.reply = httpx2.Response(200, json={"Trains": [{"Min": "3", "echo": KEY}]})
-
-    out = await executor.call_tool(db, "metro_next_trains", {})
-
-    assert out == [{"Min": "3", "echo": "***"}]
-    assert server.requests[0].url.path == "/predictions/A01"
-    assert "limit" not in server.requests[0].url.params
-    updated = await connections.get(db, conn.id)
-    assert (updated.status, updated.last_error) == ("connected", None)
-
-
-async def test_rejected_key_marks_the_connection_and_is_scrubbed(db, server):
-    conn, ns = await _metro(db)
-    await tool_service.create(db, _trains_tool(ns, conn))
-    server.reply = httpx2.Response(401, text=f"bad key {KEY}")
-
-    with pytest.raises(executor.ToolError) as err:
-        await executor.call_tool(db, "metro_next_trains", {})
-
-    assert KEY not in str(err.value) and "HTTP 401" in str(err.value)
-    assert "Connections page" in str(err.value)
-    assert (await connections.get(db, conn.id)).status == "needs_reauth"
-
-
 # --- validation --------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     "overrides, message",
     [
-        ({"config": {"url": "https://api.metro.test/{nope}"}, "secrets": []}, "aren't properties"),
-        ({"config": {"url": "https://api.metro.test/{secret:other}"}}, "aren't listed"),
-        ({"config": {"url": "https://api.metro.test/x"}}, "never used"),
-        ({"config": {"url": "https://evil.test/{secret:metro_api_key}"}}, "may only be sent to"),
-        ({"config": {"url": "https://{station}.test/{secret:metro_api_key}"}}, "host"),
+        ({"config": {"source": "x = 1", "hosts": ["evil.test"]}}, "may only be sent to"),
         ({"connection_id": None}, "needs a connection"),
     ],
 )

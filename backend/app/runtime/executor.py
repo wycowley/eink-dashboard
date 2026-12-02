@@ -18,7 +18,6 @@ from app.models import (
     Automation,
     CodeToolConfig,
     Connection,
-    HttpToolConfig,
     McpToolConfig,
     Tool,
     ToolSnapshot,
@@ -26,9 +25,9 @@ from app.models import (
 from app.models.approval import call_fingerprint
 from app.models.automation import RunStatus, now_ref, state_ref
 from app.tools import base  # importing registers the builtins
-from app.tools import http
 from app.tools import mcp as mcp_client
 from app.tools.sandbox import RequestRecord, SandboxError, SandboxResult, run_code
+from app.tools.schema import with_defaults
 
 from . import flows
 
@@ -132,8 +131,6 @@ def _scrub_value(value: Any, values: dict[str, str]) -> Any:
 
 
 def _status_code(exc: Exception) -> int | None:
-    if isinstance(exc, http.HttpToolError):
-        return exc.status
     if isinstance(exc, httpx2.HTTPStatusError):
         return exc.response.status_code
     return None
@@ -206,14 +203,6 @@ async def _run_tool(
     secret_values: dict[str, str],
     connection: Connection | None,
 ) -> Any:
-    if tool.kind == "http":
-        return await http.run(
-            HttpToolConfig.model_validate(tool.config),
-            tool.input_schema,
-            inputs,
-            secret_values,
-            allowed_hosts=connection.allowed_hosts if connection else None,
-        )
     if tool.kind == "builtin":
         impl = base.get(tool.name)
         if impl is None:
@@ -225,14 +214,27 @@ async def _run_tool(
         config = CodeToolConfig.model_validate(tool.config)
         result = await _sandbox(db, config, tool.input_schema, inputs, secret_values, connection)
     except SandboxError as exc:
-        raise ToolError(_scrub(str(exc), secret_values)) from None
+        message = _scrub(str(exc), secret_values)
+        raise ToolError(message + _rejected(connection, exc.requests)) from None
     return result.output
+
+
+def _rejected(connection: Connection | None, requests: list[RequestRecord]) -> str:
+    """What to do when a failed run's key or sign-in was refused."""
+    codes = {r.status for r in requests if r.secrets}
+    if connection is None:
+        return ""
+    if connection.type == "oauth" and 403 in codes:
+        return f" ({connection.display_name} may not have allowed this; sign in again with the access it needs)"
+    if codes & {401, 403}:
+        return f" ({connection.display_name} rejected the key; replace it on the Connections page)"
+    return ""
 
 
 def uses_defaults(tool: Tool, inputs: dict[str, Any]) -> bool:
     """Whether these are exactly the inputs the user approved with the tool."""
     given, saved = (
-        json.dumps(http.with_defaults(i, tool.input_schema), sort_keys=True) for i in (inputs, {})
+        json.dumps(with_defaults(i, tool.input_schema), sort_keys=True) for i in (inputs, {})
     )
     return given == saved
 

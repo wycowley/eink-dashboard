@@ -1,5 +1,5 @@
 /** Mirrors backend/app/models/tool.py. */
-export type ToolKind = 'builtin' | 'http' | 'mcp' | 'code';
+export type ToolKind = 'builtin' | 'mcp' | 'code';
 
 export interface JsonSchemaProperty {
   type?: string;

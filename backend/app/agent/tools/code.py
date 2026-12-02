@@ -22,7 +22,7 @@ from app.models.namespace import NAME_PATTERN
 from app.runtime.executor import DraftRun, resolve_inputs, run_draft
 from app.services import approvals
 from app.services import tools as service
-from app.tools.http import infer_schema, with_defaults
+from app.tools.schema import infer_schema, with_defaults
 
 from .base import AgentTool, ToolContext, ask
 

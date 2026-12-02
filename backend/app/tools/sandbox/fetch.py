@@ -13,10 +13,9 @@ from pydantic import Field, ValidationError
 
 from app.models import CodeToolConfig
 from app.models.common import Model
-from app.tools.http import TIMEOUT_SECONDS, HttpToolError, read_text
 
 from .addresses import Resolver, resolve as resolve_name
-from .connect import Blocked, Failed, host_of, parse_url, send
+from .connect import TIMEOUT_SECONDS, Blocked, Failed, host_of, parse_url, read_text, send
 
 MAX_REQUESTS = 20
 MAX_PARALLEL = 4
@@ -91,7 +90,7 @@ class Fetcher:
         except Blocked as exc:
             raise PermissionError(self.scrub(str(exc))) from None
         except Exception as exc:
-            message = str(exc) if isinstance(exc, (Failed, HttpToolError)) else type(exc).__name__
+            message = str(exc) if isinstance(exc, Failed) else type(exc).__name__
             raise OSError(self.scrub(message)) from None
         finally:
             self._tasks.discard(task)
@@ -110,7 +109,7 @@ class Fetcher:
             async with self._slots:
                 return await self._send(request, record)
         except Exception as exc:
-            known = isinstance(exc, (Blocked, Failed, HttpToolError))
+            known = isinstance(exc, (Blocked, Failed))
             record.error = self.scrub(str(exc) if known else type(exc).__name__)[:300]
             raise
 

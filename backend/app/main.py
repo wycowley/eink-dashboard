@@ -37,6 +37,7 @@ from app.display.selection import Selector
 from app.inputs.knob import open_knob
 from app.llm import usage as llm_usage
 from app.runtime.scheduler import Runner, scheduler_loop
+from app.services.sign_in import SignIns
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.turns = TurnManager(
             app.state.db, settings, app.state.runner, app.state.oauth_callbacks
         )
+        app.state.sign_ins = SignIns(app.state.db, app.state.oauth_callbacks)
         llm_usage.configure(app.state.db, settings.llm_prices)
         app.state.display = None
         display_task = None
@@ -109,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if app.state.display is not None:
                 await app.state.display.close()
             await app.state.turns.shutdown()
+            await app.state.sign_ins.shutdown()
             await app.state.runner.shutdown()
             llm_usage.configure(None, {})
             await app.state.db.close()

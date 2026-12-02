@@ -18,9 +18,12 @@ from app.config import OAuthClient, Settings
 from app.db import connections, namespaces, secrets
 from app.models import NamespaceCreate, SignInRequest, ToolCreate
 from app.runtime import executor
+from app.services import approvals
 from app.services import connections as connection_service
 from app.services import tools as tool_service
 from app.services.errors import InvalidTool
+from app.tools.sandbox import runner as sandbox_runner
+from app.tools.sandbox.fetch import Fetcher
 
 ORIGIN = "http://eink.local"
 RELAY = "https://relay.test/"
@@ -128,24 +131,35 @@ async def _sign_in(db, asked=None, code="good-code"):
     return await _start(_ctx(db, asked if asked is not None else [], callbacks, on_sign_in))
 
 
-async def _events_tool(db, connection_id):
-    ns = await namespaces.create(db, NamespaceCreate(name="fake", description="Fake."))
-    return await tool_service.create(
-        db,
-        ToolCreate(
-            name="fake_events",
-            description="Events.",
-            kind="http",
-            namespace_id=ns.id,
-            connection_id=connection_id,
-            secrets=["access_token"],
-            config={
-                "url": "https://api.fake.test/events",
-                "headers": {"Authorization": "Bearer {secret:access_token}"},
-                "response_path": "items",
-            },
-        ),
+EVENTS = """async def run(inputs, ctx):
+    r = await ctx.fetch(
+        "https://api.fake.test/events",
+        headers={"Authorization": f"Bearer {ctx.secrets['access_token']}"},
     )
+    if not r.ok:
+        raise ValueError(f"HTTP {r.status}")
+    return r.json()["items"]
+"""
+
+
+async def _events_tool(db, connection_id, monkeypatch):
+    async def resolve(host, port):
+        return ["93.184.216.34"]
+
+    # The server fixture's client reaches the fake provider in-process.
+    monkeypatch.setattr(sandbox_runner, "Fetcher", lambda *args: Fetcher(*args, resolve=resolve))
+    ns = await namespaces.create(db, NamespaceCreate(name="fake", description="Fake."))
+    data = ToolCreate(
+        name="fake_events",
+        description="Events.",
+        kind="code",
+        namespace_id=ns.id,
+        connection_id=connection_id,
+        secrets=["access_token"],
+        config={"source": EVENTS, "hosts": ["api.fake.test"]},
+    )
+    await approvals.record(db, (await approvals.tool_request(db, "events", data)).review)
+    return await tool_service.create(db, data, tool_id="events")
 
 
 def test_sign_in_link(server):
@@ -160,7 +174,7 @@ def test_sign_in_link(server):
     assert state["r"] == "http://eink.local/oauth/callback" and state["n"]
 
 
-async def test_sign_in_stores_tokens_and_tools_use_them(db, server):
+async def test_sign_in_stores_tokens_and_tools_use_them(db, server, monkeypatch):
     asked = []
     out = await _sign_in(db, asked)
     assert out["result"] == "connected", out
@@ -174,7 +188,7 @@ async def test_sign_in_stores_tokens_and_tools_use_them(db, server):
     stored = await secrets.get_for_connection(db, out["connection_id"])
     assert json.loads(stored[oauth.TOKENS])["refresh_token"] == "r1"
 
-    await _events_tool(db, out["connection_id"])
+    await _events_tool(db, out["connection_id"], monkeypatch)
     assert await executor.call_tool(db, "fake_events", {}) == [{"title": "Dentist"}]
 
 
@@ -240,9 +254,9 @@ async def test_not_available_without_a_client(db, server, monkeypatch):
     assert out["result"] == "not_available"
 
 
-async def test_expired_token_is_refreshed(db, server):
+async def test_expired_token_is_refreshed(db, server, monkeypatch):
     out = await _sign_in(db)
-    await _events_tool(db, out["connection_id"])
+    await _events_tool(db, out["connection_id"], monkeypatch)
     tokens = json.loads((await secrets.get_for_connection(db, out["connection_id"]))[oauth.TOKENS])
     tokens["expires_at"] = time.time() - 10
     await secrets.set(db, out["connection_id"], oauth.TOKENS, json.dumps(tokens))
@@ -254,9 +268,9 @@ async def test_expired_token_is_refreshed(db, server):
     assert tokens["access_token"] == "tok2" and tokens["refresh_token"] == "r1"
 
 
-async def test_refused_refresh_needs_a_new_sign_in(db, server):
+async def test_refused_refresh_needs_a_new_sign_in(db, server, monkeypatch):
     out = await _sign_in(db)
-    await _events_tool(db, out["connection_id"])
+    await _events_tool(db, out["connection_id"], monkeypatch)
     tokens = json.loads((await secrets.get_for_connection(db, out["connection_id"]))[oauth.TOKENS])
     tokens |= {"expires_at": time.time() - 10, "refresh_token": "revoked"}
     await secrets.set(db, out["connection_id"], oauth.TOKENS, json.dumps(tokens))
@@ -266,9 +280,9 @@ async def test_refused_refresh_needs_a_new_sign_in(db, server):
     assert (await connections.get(db, out["connection_id"])).status == "needs_reauth"
 
 
-async def test_forbidden_is_not_a_lost_sign_in(db, server):
+async def test_forbidden_is_not_a_lost_sign_in(db, server, monkeypatch):
     out = await _sign_in(db)
-    await _events_tool(db, out["connection_id"])
+    await _events_tool(db, out["connection_id"], monkeypatch)
     server.forbidden = True
     with pytest.raises(executor.ToolError, match="may not have allowed"):
         await executor.call_tool(db, "fake_events", {})
@@ -284,11 +298,11 @@ async def test_tools_only_get_the_access_token(db, server):
             ToolCreate(
                 name="fake_leak",
                 description="Leak.",
-                kind="http",
+                kind="code",
                 namespace_id=ns.id,
                 connection_id=out["connection_id"],
                 secrets=["oauth_tokens"],
-                config={"url": "https://api.fake.test/x?t={secret:oauth_tokens}"},
+                config={"source": EVENTS, "hosts": ["api.fake.test"]},
             ),
         )
     with pytest.raises(InvalidTool, match="may only be sent to"):
@@ -297,10 +311,10 @@ async def test_tools_only_get_the_access_token(db, server):
             ToolCreate(
                 name="fake_elsewhere",
                 description="Elsewhere.",
-                kind="http",
+                kind="code",
                 namespace_id=ns.id,
                 connection_id=out["connection_id"],
                 secrets=["access_token"],
-                config={"url": "https://evil.test/", "headers": {"Authorization": "Bearer {secret:access_token}"}},
+                config={"source": EVENTS, "hosts": ["evil.test"]},
             ),
         )

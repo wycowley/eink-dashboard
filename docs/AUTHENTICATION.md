@@ -25,8 +25,8 @@ Prefer the simplest type that works.
 
 A connection lists the hosts its secrets may be sent to (`allowed_hosts`, e.g. `api.wmata.com`). This blocks a prompt-injected agent from building a tool that sends a key somewhere else.
 
-- The `http` executor refuses to fill `{secret:…}` into a request whose final URL host isn't allowed. Redirects aren't followed.
-- A tool that sends secrets can't have placeholders in its URL's host, and its host must already be allowed when it is saved.
+- A code tool's `fetch` only fills in a secret for a request to one of those hosts, and only after checking the host. Redirects aren't followed. See [Code tools](BACKEND.md#code-tools).
+- A tool that sends secrets must have at least one allowed host among its own when it is saved.
 - Hosts are only added when the user approves them: they are shown on the key card in chat and added when the user saves. The agent can't add hosts any other way.
 - Builtin tools are trusted code and aren't host-bound.
 

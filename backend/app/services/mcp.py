@@ -167,9 +167,11 @@ async def connect(
     sign_in: mcp_auth.SignIn | None = None,
     redirect_uri: str | None = None,
     journal: Journal | None = None,
+    fresh_sign_in: bool = False,
 ) -> ConnectResult:
     """Connect (or reconnect) the server at `url` and sync its tools. Never raises for
-    a server that fails; the outcome says what happened."""
+    a server that fails; the outcome says what happened. `fresh_sign_in` signs in again
+    even if the stored sign-in still works."""
     url = check_url(url)
     host = host_of(url)
     connection = await connections.get_by_url(db, url)
@@ -178,7 +180,9 @@ async def connect(
             db,
             ConnectionCreate(type="mcp", provider=host, display_name=host, allowed_hosts=[host], url=url),
         )
-    auth = await mcp_auth.provider(db, connection.id, url, redirect_uri=redirect_uri, sign_in=sign_in)
+    auth = await mcp_auth.provider(
+        db, connection.id, url, redirect_uri=redirect_uri, sign_in=sign_in, fresh=fresh_sign_in
+    )
     try:
         server = await mcp_client.list_tools(url, auth)
     except BaseException as exc:

@@ -17,6 +17,21 @@ class Failed(Exception):
     """The request was allowed but didn't work."""
 
 
+TIMEOUT_SECONDS = 20.0
+MAX_RESPONSE_BYTES = 2_000_000
+
+
+async def read_text(response: httpx2.Response) -> str:
+    """The body of a streamed response, up to MAX_RESPONSE_BYTES."""
+    chunks, size = [], 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > MAX_RESPONSE_BYTES:
+            raise Failed(f"the response is larger than {MAX_RESPONSE_BYTES // 1_000_000} MB")
+        chunks.append(chunk)
+    return b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
+
+
 def host_of(url: httpx2.URL) -> tuple[str, str]:
     """The host name, and the host with any unusual port."""
     name = url.raw_host.decode("ascii").lower()

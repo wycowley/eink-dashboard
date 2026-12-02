@@ -36,6 +36,9 @@ export class ConnectionsPanel {
   protected status(view: ConnectionView): { text: string; tone: 'ok' | 'warn' } {
     const c = view.connection;
     if (view.missing.length) return { text: 'Needs a key', tone: 'warn' };
+    if (this.signedIn(c) && c.status === 'needs_reauth') {
+      return { text: 'Signed out. Reconnect to keep it working.', tone: 'warn' };
+    }
     switch (c.status) {
       case 'needs_reauth':
         return { text: 'Its key was rejected. Replace it below.', tone: 'warn' };
@@ -51,9 +54,14 @@ export class ConnectionsPanel {
     }
   }
 
+  /** OAuth and MCP connections sign in on the provider's page instead of taking keys. */
+  protected signedIn(connection: Connection): boolean {
+    return connection.type === 'oauth' || connection.type === 'mcp';
+  }
+
   /** Signed-in connections keep tokens, not keys to paste, so only their missing ones show. */
   protected keys(view: ConnectionView): { name: string; saved: boolean }[] {
-    const signedIn = view.connection.type === 'oauth' || view.connection.type === 'mcp';
+    const signedIn = this.signedIn(view.connection);
     return [
       ...(signedIn ? [] : view.connection.secret_names.map((name) => ({ name, saved: true }))),
       ...view.missing.map((name) => ({ name, saved: false })),

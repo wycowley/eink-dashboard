@@ -16,7 +16,7 @@ Backend directory layout and import rules: [docs/BACKEND.md](docs/BACKEND.md).
 
 Everything flows through **dashboard state**. Keep the boundaries between these four concepts clean:
 
-1. **Tools**: callable units behind one interface. They come in three kinds: `builtin` (Python in source control: weather, Google Calendar/Gmail, LLM transform), `http` (declarative API-call definitions in SQLite), and `code` (future: sandboxed user code). They are _not_ run on their own. They are a toolkit that agents use when building automations and answering questions. If the tool count grows, add tool search rather than loading every tool into the context window.
+1. **Tools**: callable units behind one interface. They come in three kinds: `builtin` (Python in source control: weather, Google Calendar/Gmail, RSS, LLM transform), `mcp` (a remote MCP server's tools), and `code` (sandboxed Python the agent writes and the user approves, stored in SQLite). They are _not_ run on their own. They are a toolkit that agents use when building automations and answering questions. If the tool count grows, add tool search rather than loading every tool into the context window.
 2. **Automations**: one tool call each, triggered by interval, manually, or `on_change` of state keys. They **always write their result into dashboard state** and can read state as input (`{"$state": key}`) and the current time (`{"$now": ...}`). Multi-step work is a chain of automations through state.
 3. **Dashboard state**: the only data screens can read. Raw values (weather, next train, email list) and computed values (summaries) both live here.
 4. **Screens**: layouts that render state to the e-ink display. A screen is a canvas of placed **widgets** (reusable templates in pixel boxes) that users can drag around. Multiple screens can be swapped (e.g. per day). Widgets (and whole screens) can be conditional on state.
@@ -47,6 +47,6 @@ Users enter their own API keys in the web app. Secrets are stored separately fro
 
 ## Stretch goals (don't build unless asked)
 
-Generic OAuth for arbitrary providers, and user/LLM-authored custom code tools with sandboxing and verification. Keep the tool interface ready for code tools, though.
+Generic OAuth for arbitrary providers.
 
 Google OAuth is **not** a stretch goal. The Gmail and Calendar builtins need it.

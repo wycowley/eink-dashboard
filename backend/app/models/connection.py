@@ -19,7 +19,7 @@ class ConnectionCreate(Model):
     provider: str = Field(min_length=1)
     display_name: str = Field(min_length=1)
     scopes: list[str] = Field(default_factory=list)
-    # Hosts http tools may send this connection's secrets to, e.g. "api.wmata.com".
+    # Hosts code tools may send this connection's secrets to, e.g. "api.wmata.com".
     allowed_hosts: list[str] = Field(default_factory=list)
     # An `mcp` connection's server URL.
     url: str | None = None

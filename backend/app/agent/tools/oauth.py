@@ -1,5 +1,5 @@
 """`start_oauth`: the user signs in to one of the project's OAuth providers, and its
-http tools can then send the access token. The sign-in page itself is the user's
+code tools can then send the access token. The sign-in page itself is the user's
 consent, so there is no approval card first."""
 
 import asyncio
@@ -45,8 +45,8 @@ def _usage(connection, provider: providers.OAuthProvider) -> dict[str, Any]:
         "access": provider.access_granted(connection.scopes),
         "api_hosts": connection.allowed_hosts,
         "how_to_use": (
-            f'In http tools: connection_id "{connection.id}", secrets ["{oauth.ACCESS_TOKEN}"], '
-            f'header "Authorization": "Bearer {{secret:{oauth.ACCESS_TOKEN}}}". '
+            f'In code tools: connection_id "{connection.id}", secrets ["{oauth.ACCESS_TOKEN}"], '
+            f'header "Authorization": f"Bearer {{ctx.secrets[\'{oauth.ACCESS_TOKEN}\']}}". '
             "The token is refreshed for you."
         ),
     }
@@ -108,7 +108,7 @@ START_OAUTH = AgentTool(
         "the listed access. Shows a sign-in button in the chat and waits. You never see "
         "tokens. Asking again with more access keeps what was allowed before. Returns "
         "result: connected or already_connected (with connection_id, the access allowed "
-        "and how to use the token in http tools), declined, cancelled, timed_out, "
+        "and how to use the token in code tools), declined, cancelled, timed_out, "
         "not_available, needs_sign_in or failed. `not_allowed` lists access the user "
         "unticked on the provider's page."
     ),

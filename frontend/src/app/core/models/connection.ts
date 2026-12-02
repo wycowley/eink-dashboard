@@ -7,7 +7,7 @@ export interface ConnectionCreate {
   provider: string;
   display_name: string;
   scopes?: string[];
-  /** Hosts http tools may send this connection's secrets to. */
+  /** Hosts code tools may send this connection's secrets to. */
   allowed_hosts?: string[];
 }
 
@@ -20,6 +20,15 @@ export interface Connection extends Required<ConnectionCreate> {
   secret_names: string[];
   created_at: string;
   updated_at: string;
+}
+
+export type SignInStatus = 'none' | 'signing_in' | 'connected' | 'declined' | 'timed_out' | 'failed';
+
+/** A reconnect of an OAuth or MCP connection. `url` is the provider's page to open. */
+export interface SignIn {
+  status: SignInStatus;
+  url: string | null;
+  error: string | null;
 }
 
 /**

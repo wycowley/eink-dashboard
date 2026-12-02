@@ -67,10 +67,14 @@ class SecretsTokenStorage:
     """The SDK's TokenStorage on a connection's secrets. Keeps the absolute expiry,
     which the SDK only holds in memory."""
 
-    def __init__(self, db: Database, connection_id: str, redirect_uri: str | None):
+    def __init__(
+        self, db: Database, connection_id: str, redirect_uri: str | None, *, fresh: bool = False
+    ):
         self._db = db
         self._connection_id = connection_id
         self._redirect_uri = redirect_uri
+        # Ignore stored tokens until new ones are saved, so the server asks for a sign-in.
+        self._fresh = fresh
         self.expires_at: float | None = None
 
     async def _get(self, name: str) -> dict | None:
@@ -78,6 +82,8 @@ class SecretsTokenStorage:
         return json.loads(stored[name]) if name in stored else None
 
     async def get_tokens(self) -> OAuthToken | None:
+        if self._fresh:
+            return None
         data = await self._get(TOKENS)
         if data is None:
             return None
@@ -89,6 +95,7 @@ class SecretsTokenStorage:
         if tokens.expires_in:
             data["expires_at"] = time.time() + tokens.expires_in
         await secrets.set(self._db, self._connection_id, TOKENS, json.dumps(data))
+        self._fresh = False
 
     async def get_client_info(self) -> OAuthClientInformationFull | None:
         data = await self._get(CLIENT)
@@ -187,10 +194,11 @@ async def provider(
     *,
     redirect_uri: str | None = None,
     sign_in: SignIn | None = None,
+    fresh: bool = False,
 ) -> OAuthClientProvider:
     """Auth for one server. Without `sign_in` (automations, tests of a tool), a server
     that needs a new sign-in raises SignInNeeded instead of waiting for a user."""
-    storage = SecretsTokenStorage(db, connection_id, redirect_uri)
+    storage = SecretsTokenStorage(db, connection_id, redirect_uri, fresh=fresh)
     uri = redirect_uri or await storage.stored_redirect_uri() or "http://localhost/unused"
     metadata = OAuthClientMetadata(
         client_name=CLIENT_NAME,

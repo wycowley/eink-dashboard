@@ -221,3 +221,10 @@ async def test_undone_changes_are_marked(db, runner, journal):
     await undo(db, runner, journal)
     [change] = await agent_changes.list_for_turn(db, journal.turn_id)
     assert change.undone_at is not None
+
+
+async def test_an_old_http_tool_isnt_brought_back(db, runner, journal):
+    old = {"id": "t1", "name": "old", "kind": "http", "config": {"url": "https://a.test/"}}
+    await agent_changes.add(db, journal.turn_id, "tool", "t1", old, None)
+    result = await undo(db, runner, journal)
+    assert [s.reason for s in result.skipped] == ["tools of that kind no longer exist"]

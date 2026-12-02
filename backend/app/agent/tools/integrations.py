@@ -7,7 +7,7 @@ from pydantic import Field
 
 from app.db import connections, namespaces, tools
 from app.db.database import new_id
-from app.models import SecretRequest, Tool, ToolCreate
+from app.models import SecretRequest
 from app.models.common import Model
 from app.models.connection import normalize_hosts
 from app.models.namespace import NAME_PATTERN
@@ -146,21 +146,8 @@ async def _update_tool(ctx: ToolContext, data: UpdateToolInput) -> dict[str, Any
     changed = service.patched(tool, data.changes)
     if tool.kind == "code":
         return await update_code_tool(ctx, tool, changed)
-    if tool.kind == "http" and changed.model_copy(update=_names(tool)) != tool_fields(tool):
-        raise ValueError(
-            "older tools can only be renamed or described differently; save a code tool that "
-            "replaces this one, then delete it"
-        )
     updated = await service.update(ctx.db, tool.id, changed, journal=ctx.journal)
     return updated.model_dump(mode="json")
-
-
-def tool_fields(tool: Tool) -> ToolCreate:
-    return ToolCreate.model_validate(tool.model_dump(include=set(ToolCreate.model_fields)))
-
-
-def _names(tool: Tool) -> dict[str, Any]:
-    return {f: getattr(tool, f) for f in ("name", "description", "namespace_id", "output_schema")}
 
 
 async def _delete_tool(ctx: ToolContext, data: NameInput) -> str:

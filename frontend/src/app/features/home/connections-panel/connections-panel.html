@@ -24,9 +24,18 @@
             </button>
           }
         </div>
-        <p class="status" [class.warn]="state.tone === 'warn'">
-          <span class="dot" aria-hidden="true"></span>{{ state.text }}
-        </p>
+        <div class="status-row">
+          <p class="status" [class.warn]="state.tone === 'warn'">
+            <span class="dot" aria-hidden="true"></span>{{ state.text }}
+          </p>
+          @if (signedIn(c)) {
+            @if (store.signingIn().has(c.id)) {
+              <span class="note">Finish signing in on the page that opened…</span>
+            } @else {
+              <button type="button" class="link" (click)="store.reconnect(c)">Reconnect</button>
+            }
+          }
+        </div>
         @if (confirming() === c.id && view.tools.length) {
           <p class="note warn">What uses it will stop working until it is connected again.</p>
         }

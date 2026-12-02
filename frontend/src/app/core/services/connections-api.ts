@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiClient } from '../api/api-client';
-import { Connection, ConnectionCreate } from '../models';
+import { Connection, ConnectionCreate, SignIn } from '../models';
 
 @Injectable({ providedIn: 'root' })
 export class ConnectionsApi {
@@ -30,5 +30,13 @@ export class ConnectionsApi {
     return this.api.put<Connection>(`/connections/${id}/secrets/${encodeURIComponent(name)}`, {
       value,
     });
+  }
+
+  startSignIn(id: string, origin: string) {
+    return this.api.post<SignIn>(`/connections/${id}/sign-in`, { origin });
+  }
+
+  getSignIn(id: string) {
+    return this.api.get<SignIn>(`/connections/${id}/sign-in`);
   }
 }
