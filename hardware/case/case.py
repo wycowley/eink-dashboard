@@ -1,4 +1,4 @@
-"""Parametric enclosure for the e-ink dashboard (build123d).
+"""Parametric tool-free enclosure for the e-ink dashboard (build123d).
 
     python case.py          # writes out/*.stl (print orientation) and out/assembly.step
 
@@ -12,10 +12,15 @@ from pathlib import Path
 from build123d import (
     Align,
     Box,
+    BuildLine,
+    BuildSketch,
     Circle,
     Compound,
+    Cone,
     Cylinder,
+    Line,
     Part,
+    Plane,
     Pos,
     Rectangle,
     RectangleRounded,
@@ -24,6 +29,7 @@ from build123d import (
     export_step,
     export_stl,
     extrude,
+    make_face,
 )
 
 OUT = Path(__file__).parent / "out"
@@ -38,92 +44,119 @@ ACTIVE_OFFSET_Y = 2.9  # active area center above panel center
 FPC_W = 36.0
 FPC_X = 0.0  # FPC center relative to panel center
 
-# Raspberry Pi 4/5, holes from the bottom-left corner in the standard top view
-# (GPIO on top, USB/Ethernet on the right).
+# Raspberry Pi 4/5, holes from the bottom-left corner in its standard top view
+# (GPIO on top, USB/Ethernet on the right, USB-C on the bottom).
+# Mounted rotated 90° CCW in the bottom-right corner of the case so USB-C plugs
+# into the lower-right side and GPIO faces left toward the HAT and KY-040.
 PI_W, PI_H, PI_PCB_T = 85.0, 56.0, 1.6
 PI_HOLES = [(3.5, 3.5), (61.5, 3.5), (3.5, 52.5), (61.5, 52.5)]
+PI_HOLE_D = 2.7
 PI_PARTS_H = 16.5  # tallest part above the PCB
-PI_STANDOFF_H = 5.0
+PI_STANDOFF_H = 4.0
+PI_USBC_X = 11.2  # USB-C center from the PCB's left edge
+# GPIO header plus female DuPont jumper housings (~14.5 mm) and generous bend room.
+GPIO_X0, GPIO_X1, GPIO_Y0, GPIO_Y1 = 7.0, 58.0, 49.5, 54.5
+GPIO_PLUG_H = 25.0
 
-# Waveshare e-Paper driver HAT (Pi Zero footprint). Its 40-pin socket hangs
-# below the board, so the standoffs must be taller than the socket.
+# Waveshare e-Paper driver HAT (Pi Zero footprint), mounted on the back of the
+# backing plate right above the FPC. Its 40-pin socket faces the plate.
 HAT_W, HAT_H, HAT_PCB_T = 65.0, 30.2, 1.6
 HAT_HOLES = [(3.5, 3.5), (61.5, 3.5), (3.5, 26.7), (61.5, 26.7)]
-HAT_PARTS_H = 4.0
-HAT_STANDOFF_H = 10.0
+HAT_HOLE_D = 3.0
+HAT_PARTS_H = 9.0  # 9-pin cable plug and wire bend
+HAT_STANDOFF_H = 10.0  # clears the ~8.5 mm underside 40-pin socket
+HAT_FPC_GAP = 2.0  # HAT bottom edge above the panel bottom edge
 
-# EC11 rotary encoder.
-ENC_BUSHING_D = 7.0
-ENC_BODY = 12.5  # square body width
-ENC_BODY_H = 7.0  # body depth behind the bezel, pins excluded
-ENC_TAB = True  # recess for the anti-rotation tab
-ENC_TAB_OFFSET = 7.0  # tab center from shaft center (+y)
-ENC_TAB_W, ENC_TAB_H = 1.6, 3.0
+# KY-040 rotary encoder breakout module, mounted horizontally in the bottom-left
+# chin with its 5 in-plane pins pointing right (+x) toward the HAT and Pi.
+ENC_BUSHING_D = 7.0  # M7 x 0.75 threaded bushing
+KY040_W = 20.0  # PCB width along y (fits 18-19.5 mm modules)
+KY040_LEFT_PCB = 12.0  # shaft center to non-pin (-x) PCB edge
+KY040_RIGHT_PCB = 21.0  # shaft center to pin-side (+x) PCB edge
+KY040_RIGHT_PLUGS = 46.0  # shaft center to end of pins + DuPont plugs + wire bend
+KY040_DEPTH = 15.0  # depth behind the bezel's inner face
 ENC_SHAFT_D = 6.0
 ENC_SHAFT_FLAT = 4.5  # D-shaft: diameter across the flat
 
 # --- Case ---------------------------------------------------------------------
 
-WALL = 2.4
+WALL = 2.6
 FRONT_T = 2.0
-BACK_T = 2.5
-DEPTH = 34.0
-CORNER_R = 6.0
-SIDE_MARGIN = 12.0  # outer edge to panel edge, left and right
-TOP_MARGIN = 12.0
-CHIN = 28.0  # outer bottom edge to panel bottom edge; holds the knob
+BACK_T = 2.4
+CORNER_R = 13.0  # playful outer corner radius
+EDGE_CHAMFER = 2.0  # 45° outer front/back bevel (prints support-free)
+WINDOW_R = 5.0
+WINDOW_CHAMFER = 1.2
+SIDE_MARGIN = 7.5  # panel-to-outer-edge margin (keeps solid corners around CORNER_R)
 CLEAR = 0.4  # fit clearance around printed-to-bought interfaces
-FOAM_T = 1.0  # foam tape between panel and backing plate
-PLATE_T = 2.0
+PANEL_POCKET_D = 1.6  # > PANEL_T so the backing plate never pinches the glass
+PLATE_T = 1.6
+GAP = 2.0  # minimum internal air gap between stacked parts
 
-# Heat-set inserts (M3) in the corner bosses, M3 screws through the back cover.
-BOSS_D = 8.0
-INSERT_D, INSERT_DEPTH = 4.0, 6.0
-SCREW_CLEAR_D = 3.4
-SCREW_HEAD_D, SCREW_HEAD_DEPTH = 6.2, 1.6
+KNOB_D, KNOB_H = 20.0, 14.0
+KNOB_BEZEL = 8.0  # equal outer margin on both the left and bottom of the knob
+KNOB_SHAFT_TYPE = "d"  # "d" for D-shaft, "round" for knurled/round 6 mm shaft
 
-# Self-tapping screws: M2.5 into the Pi/HAT standoffs, M2 for the backing plate.
-STANDOFF_D = 6.0
-M25_PILOT_D = 2.2
-PLATE_POST_D = 5.0
-M2_PILOT_D = 1.7
-M2_CLEAR_D = 2.4
+PORT_NOTCH = True  # open the lower-right wall for Pi USB-C & micro-HDMI
 
-KNOB_X = 60.0  # knob center, x; it sits centered vertically in the chin
-PORT_NOTCH = True  # open the right wall at the Pi's USB/Ethernet end
-POWER_NOTCH = True  # small cable exit in the right wall, below the Pi
+# Snap-fit cover tabs (top and bottom walls, well inside the straight edges).
+SNAP_XS = (-45.0, 45.0)
+LIP_H = 5.5
+LIP_T = 2.0
+LIP_CLEAR = 0.25
 
-MIC_X = -50.0  # mic pod opening in the top wall
-MIC_W, MIC_H = 26.0, 14.0  # along x, along z
-MIC_Z = -17.0  # opening center depth
-MIC_HOLE_D = 1.6
-LED_HOLE_D = 3.1
-
-KEYHOLES = [(-60.0, 52.0), (60.0, 52.0)]
-TIE_ANCHORS = [(-20.0, 20.0), (-80.0, 20.0), (10.0, -50.0)]
+# Gentle retainer pillars on the back cover (stay 0.3 mm clear of backing plate).
+PILLAR_D = 6.0
+PILLAR_CLEAR = 0.3
+PILLARS = [(-65.0, 48.0), (70.0, 54.0), (-65.0, -5.0), (-58.0, -32.0)]
 
 STAND_TILT = 15.0  # degrees back from vertical
-STAND_W, STAND_L, STAND_H = 120.0, 70.0, 28.0
+STAND_W, STAND_L = 80.0, 62.0
+STAND_SLOT_Z = 8.0
 
 # --- Derived ------------------------------------------------------------------
 
-W = PANEL_W + 2 * SIDE_MARGIN
-H = PANEL_H + TOP_MARGIN + CHIN
-RIM_Z = -(DEPTH - BACK_T)  # where the tray walls end and the back cover starts
-PANEL_CY = -H / 2 + CHIN + PANEL_H / 2
+IN_R = CORNER_R - WALL
+W = PANEL_W + 2 * (CLEAR + SIDE_MARGIN)
+IN_X = W / 2 - WALL
+
+KNOB_INSET = KNOB_BEZEL + KNOB_D / 2
+# Inner chin fits the knob inset plus the upper half of KY-040 + top guide rib.
+CHIN_INNER = (KNOB_INSET - WALL) + KY040_W / 2 + 0.3 + 1.7
+CHIN = WALL + CHIN_INNER + CLEAR
+H = SIDE_MARGIN + CLEAR + PANEL_H + CHIN
+IN_Y = H / 2 - WALL
+
+PANEL_TOP = H / 2 - SIDE_MARGIN - CLEAR
+PANEL_BOTTOM = PANEL_TOP - PANEL_H
+PANEL_CY = (PANEL_TOP + PANEL_BOTTOM) / 2
+KNOB_X = -W / 2 + KNOB_INSET
+KNOB_Y = -H / 2 + KNOB_INSET
+
 PANEL_BACK_Z = -(FRONT_T + PANEL_T)
-PLATE_FRONT_Z = PANEL_BACK_Z - FOAM_T
+PLATE_FRONT_Z = -(FRONT_T + PANEL_POCKET_D)
 PLATE_BACK_Z = PLATE_FRONT_Z - PLATE_T
-KNOB_Y = -H / 2 + CHIN / 2
 
-IN_X, IN_Y = W / 2 - WALL, H / 2 - WALL  # inner wall faces
-BOSSES = [(sx * (IN_X - 3.6), sy * (IN_Y - 3.6)) for sx in (-1, 1) for sy in (-1, 1)]
-PLATE_POST_X = PANEL_W / 2 + CLEAR + 4.0
-PLATE_POSTS = [(sx * PLATE_POST_X, PANEL_CY + dy) for sx in (-1, 1) for dy in (-35, 35)]
+PI_STACK = PI_STANDOFF_H + PI_PCB_T + max(PI_PARTS_H, GPIO_PLUG_H)
+HAT_STACK = HAT_STANDOFF_H + HAT_PCB_T + HAT_PARTS_H
+INNER_DEPTH = max(
+    -PLATE_BACK_Z + GAP + PI_STACK,
+    -PLATE_BACK_Z + HAT_STACK + GAP,
+    FRONT_T + KY040_DEPTH + GAP,
+)
+DEPTH = round(INNER_DEPTH + BACK_T, 1)
+RIM_Z = -(DEPTH - BACK_T)
 
-PI_X0 = IN_X - 4.0 - PI_W  # USB/Ethernet end faces the right wall
-PI_Y0 = PANEL_CY - PI_H / 2 + 6.0
-HAT_X0, HAT_Y0 = -HAT_W - 3.0, -IN_Y + 4.0
+# Rotated 90° CCW at bottom-right: footprint is PI_H (56) wide by PI_W (85) tall.
+PI_X0 = IN_X - 1.5 - PI_H
+PI_Y0 = -IN_Y + IN_R + 0.5  # clear of the rounded bottom-right corner
+HAT_X0 = FPC_X - HAT_W / 2
+HAT_Y0 = PANEL_BOTTOM + HAT_FPC_GAP
+
+
+def pi_xy(u: float, v: float) -> tuple[float, float]:
+    """Map Pi local coords (u along 85 mm length, v along 56 mm width) to case XY."""
+    return PI_X0 + (PI_H - v), PI_Y0 + u
 
 
 def box(x0, x1, y0, y1, z0, z1):
@@ -139,7 +172,10 @@ def slab(sketch, z_front, z_back):
 
 
 def cyl(x, y, d, z_front, z_back):
-    return Pos(x, y, z_back) * Cylinder(d / 2, z_front - z_back, align=(C, C, MIN))
+    """Vertical cylinder spanning between two z levels."""
+    return Pos(x, y, min(z_front, z_back)) * Cylinder(
+        d / 2, abs(z_front - z_back), align=(C, C, MIN)
+    )
 
 
 def union(parts):
@@ -149,151 +185,274 @@ def union(parts):
     return out
 
 
+def peg_standoff(x, y, z_base, standoff_h, peg_d, direction) -> Part:
+    """Cylindrical standoff with a tapered tool-free locating peg."""
+    z_top = z_base + direction * standoff_h
+    z_peg = z_top + direction * 1.8
+    s = cyl(x, y, 6.0, z_base, z_top)
+    s += cyl(x, y, peg_d, z_top, z_peg)
+    r_tip = max(peg_d / 2 - 0.4, 0.3)
+    if direction > 0:
+        s += Pos(x, y, z_peg) * Cone(peg_d / 2, r_tip, 0.4, align=(C, C, MIN))
+    else:
+        s += Pos(x, y, z_peg - 0.4) * Cone(r_tip, peg_d / 2, 0.4, align=(C, C, MIN))
+    return s
+
+
+def pcb_clip(cx, cy, axis, side, z_base, standoff_h, pcb_t, direction, width=5.0) -> Part:
+    """Compliant PCB edge snap-clip. Prints support-free when `direction` points up.
+
+    axis: 'x' if clip spans along x (retains a top/bottom PCB edge at cy);
+          'y' if clip spans along y (retains a left/right PCB edge at cx).
+    side: +1 if the clip stands on the + side of the PCB edge, -1 on the - side.
+    """
+    wall_t = 1.5
+    gap = 0.3
+    hook = 0.9
+
+    with BuildSketch(Plane.XZ) as sk:
+        with BuildLine():
+            pts = [
+                (0, 0),
+                (-wall_t, 0),
+                (-wall_t, direction * (standoff_h + pcb_t + 2 * hook)),
+                (0, direction * (standoff_h + pcb_t + 2 * hook)),
+                (hook, direction * (standoff_h + pcb_t + hook)),
+                (0, direction * (standoff_h + pcb_t)),
+                (0, 0),
+            ]
+            for a, b in zip(pts, pts[1:]):
+                Line(a, b)
+        make_face()
+
+    clip_local = extrude(sk.sketch, amount=width / 2, both=True)
+    if axis == "x":
+        rot_z = -90 if side > 0 else 90
+        return Pos(cx, cy + side * gap, z_base) * Rot(0, 0, rot_z) * clip_local
+    rot_z = 180 if side > 0 else 0
+    return Pos(cx + side * gap, cy, z_base) * Rot(0, 0, rot_z) * clip_local
+
+
 # --- Parts --------------------------------------------------------------------
 
 
 def tray() -> Part:
-    """Front bezel and walls. Prints face down."""
-    shell = slab(RectangleRounded(W, H, CORNER_R), 0, RIM_Z)
-    cavity = slab(RectangleRounded(2 * IN_X, 2 * IN_Y, CORNER_R - WALL), -FRONT_T, RIM_Z - 1)
-    t = shell - cavity
+    """Front bezel, playful rounded walls, and snap grooves. Prints face down."""
+    # Outer shell with 45° front bevel
+    t = Pos(0, 0, -EDGE_CHAMFER) * extrude(
+        RectangleRounded(W, H, CORNER_R), amount=EDGE_CHAMFER, dir=(0, 0, 1), taper=45
+    )
+    t += slab(RectangleRounded(W, H, CORNER_R), -EDGE_CHAMFER, RIM_Z)
 
-    t += union([cyl(x, y, BOSS_D, -FRONT_T + 0.01, RIM_Z) for x, y in BOSSES])
-    for x, y in BOSSES:
-        t -= cyl(x, y, INSERT_D, RIM_Z + INSERT_DEPTH, RIM_Z - 1)
+    # Main inner cavity behind the backing plate
+    t -= slab(RectangleRounded(2 * IN_X, 2 * IN_Y, IN_R), PLATE_FRONT_Z, RIM_Z - 1)
 
-    # Window, with a 45° chamfer on the front edge.
-    win_w, win_h = ACTIVE_W + 1.0, ACTIVE_H + 1.0
-    win_y = PANEL_CY + ACTIVE_OFFSET_Y
-    t -= box(-win_w / 2, win_w / 2, win_y - win_h / 2, win_y + win_h / 2, 1, -FRONT_T - 0.5)
-    ch = 1.2
-    t -= Pos(0, win_y, 0.001) * extrude(
-        Rectangle(win_w + 2 * ch, win_h + 2 * ch), amount=ch, dir=(0, 0, -1), taper=45
+    # Panel locating pocket
+    t -= box(
+        -PANEL_W / 2 - CLEAR,
+        PANEL_W / 2 + CLEAR,
+        PANEL_BOTTOM - CLEAR,
+        PANEL_TOP + CLEAR,
+        -FRONT_T + 0.01,
+        PLATE_FRONT_Z - 0.01,
     )
 
-    # Panel locating rim, open where the FPC leaves.
-    pw, ph = PANEL_W + 2 * CLEAR, PANEL_H + 2 * CLEAR
-    rim = slab(Pos(0, PANEL_CY) * Rectangle(pw + 2.4, ph + 2.4), -FRONT_T + 0.01, PANEL_BACK_Z)
-    rim -= slab(Pos(0, PANEL_CY) * Rectangle(pw, ph), 0, PANEL_BACK_Z - 1)
-    fpc_y = PANEL_CY - ph / 2
-    rim -= box(FPC_X - FPC_W / 2 - 3, FPC_X + FPC_W / 2 + 3, fpc_y - 3, fpc_y + 1, 0, PANEL_BACK_Z - 1)
-    t += rim
+    # Chin cavity (leaves a 1.5 mm retaining rib under the panel on both sides of the FPC)
+    chin_space = slab(
+        RectangleRounded(2 * IN_X, 2 * IN_Y, IN_R), -FRONT_T + 0.01, PLATE_FRONT_Z - 0.01
+    ) & box(-IN_X - 1, IN_X + 1, -IN_Y - 1, PANEL_BOTTOM - CLEAR - 1.5, 0, PLATE_FRONT_Z - 1)
+    t -= chin_space
 
-    # Backing-plate posts.
-    t += union([cyl(x, y, PLATE_POST_D, -FRONT_T + 0.01, PLATE_FRONT_Z) for x, y in PLATE_POSTS])
-    for x, y in PLATE_POSTS:
-        t -= cyl(x, y, M2_PILOT_D, -0.6, PLATE_FRONT_Z - 1)
+    # FPC fold slot connecting panel pocket to chin
+    t -= box(
+        FPC_X - FPC_W / 2 - 3.0,
+        FPC_X + FPC_W / 2 + 3.0,
+        PANEL_BOTTOM - 4.0,
+        PANEL_BOTTOM + 1.0,
+        -FRONT_T + 0.01,
+        PLATE_FRONT_Z - 0.01,
+    )
 
-    # Encoder bushing hole and tab recess (blind, from inside).
-    t -= cyl(KNOB_X, KNOB_Y, ENC_BUSHING_D + 0.3, 1, -FRONT_T - 1)
-    if ENC_TAB:
-        ty = KNOB_Y + ENC_TAB_OFFSET
-        t -= box(
-            KNOB_X - ENC_TAB_W / 2 - 0.15, KNOB_X + ENC_TAB_W / 2 + 0.15,
-            ty - ENC_TAB_H / 2 - 0.15, ty + ENC_TAB_H / 2 + 0.15,
-            -0.8, -FRONT_T - 1,
-        )
+    # Display window with playful rounded corners and 45° front chamfer
+    win_w, win_h = ACTIVE_W + 1.0, ACTIVE_H + 1.0
+    win_y = PANEL_CY + ACTIVE_OFFSET_Y
+    t -= slab(Pos(0, win_y) * RectangleRounded(win_w, win_h, WINDOW_R), 1, -FRONT_T - 0.5)
+    ch = WINDOW_CHAMFER
+    t -= Pos(0, win_y, 0.001) * extrude(
+        RectangleRounded(win_w + 2 * ch, win_h + 2 * ch, WINDOW_R + ch),
+        amount=ch,
+        dir=(0, 0, -1),
+        taper=45,
+    )
 
-    # Right wall: port notch and power-cable notch, both open to the rim.
+    # KY-040 bushing hole and internal PCB anti-rotation guide ribs (pins point right)
+    t -= cyl(KNOB_X, KNOB_Y, ENC_BUSHING_D + 0.4, 1, -FRONT_T - 1)
+    guide_z0, guide_z1 = -FRONT_T + 0.01, -FRONT_T - 10.5
+    t += box(KNOB_X - 4.0, KNOB_X + 12.0, -IN_Y - 0.1, KNOB_Y - KY040_W / 2 - 0.3, guide_z0, guide_z1)
+    t += box(
+        KNOB_X - 4.0,
+        KNOB_X + 12.0,
+        KNOB_Y + KY040_W / 2 + 0.3,
+        PANEL_BOTTOM - CLEAR,
+        guide_z0,
+        guide_z1,
+    )
+
+    # Lower-right wall: notch for Pi's USB-C power & micro-HDMI ports, open to the rim
     if PORT_NOTCH:
-        top = RIM_Z + PI_STANDOFF_H + PI_PCB_T + PI_PARTS_H + 0.5
-        t -= box(IN_X - 1, W / 2 + 1, PI_Y0 + 1, PI_Y0 + PI_H - 1, top, RIM_Z - 1)
-    if POWER_NOTCH:
-        py = PI_Y0 - 9
-        t -= box(IN_X - 1, W / 2 + 1, py - 4, py + 4, RIM_Z + 7, RIM_Z - 1)
+        top = RIM_Z + PI_STANDOFF_H + PI_PCB_T + 10.5
+        t -= box(IN_X - 1, W / 2 + 1, PI_Y0 + 3.0, PI_Y0 + 60.0, top, RIM_Z - 1)
 
-    # Top wall: vent slots above the Pi, running along z so they print without bridges.
-    vx = PI_X0 + 10
-    while vx < PI_X0 + PI_W - 5:
-        t -= box(vx - 1, vx + 1, IN_Y - 1, H / 2 + 1, -8, -26)
-        vx += 6
+    # Internal 45° V-grooves for tool-free snap-fit back cover
+    for sx in SNAP_XS:
+        for sy in (-1, 1):
+            groove = (
+                Pos(sx, sy * IN_Y, RIM_Z + 3.0)
+                * Rot(45, 0, 0)
+                * Box(16.0, 1.1, 1.1)
+            )
+            t -= groove
 
-    # Top wall: mic pod opening.
-    t -= box(MIC_X - MIC_W / 2, MIC_X + MIC_W / 2, IN_Y - 1, H / 2 + 1,
-             MIC_Z + MIC_H / 2, MIC_Z - MIC_H / 2)
     return t
 
 
 def backing_plate() -> Part:
-    """Clamps the panel against the bezel through foam tape."""
-    w = 2 * (PLATE_POST_X + PLATE_POST_D / 2 + 0.5)
-    p = slab(Pos(0, PANEL_CY) * RectangleRounded(w, PANEL_H, 3), PLATE_FRONT_Z, PLATE_BACK_Z)
-    for x, y in PLATE_POSTS:
-        p -= cyl(x, y, M2_CLEAR_D, 0, PLATE_BACK_Z - 1)
-    bottom = PANEL_CY - PANEL_H / 2
-    p -= box(FPC_X - FPC_W / 2 - 3, FPC_X + FPC_W / 2 + 3, bottom - 1, bottom + 8, 0, PLATE_BACK_Z - 1)
+    """Holds the panel lightly in its pocket and carries the HAT tool-free."""
+    plate_sketch = RectangleRounded(2 * IN_X - 0.8, 2 * IN_Y - 0.8, IN_R - 0.4)
+    p = slab(plate_sketch, PLATE_FRONT_Z, PLATE_BACK_Z) & box(
+        -IN_X - 1, IN_X + 1, PANEL_BOTTOM, IN_Y + 1, PLATE_FRONT_Z + 1, PLATE_BACK_Z - 1
+    )
+
+    # Room for the FPC to fold back
+    p -= box(
+        FPC_X - FPC_W / 2 - 3.0,
+        FPC_X + FPC_W / 2 + 3.0,
+        PANEL_BOTTOM - 1.0,
+        PANEL_BOTTOM + 2.0,
+        PLATE_FRONT_Z + 1.0,
+        PLATE_BACK_Z - 1.0,
+    )
+
+    # Tool-free HAT mount: 4 tapered locating pegs + 3 edge snap-clips
+    for hx, hy in HAT_HOLES:
+        p += peg_standoff(
+            HAT_X0 + hx, HAT_Y0 + hy, PLATE_BACK_Z, HAT_STANDOFF_H, HAT_HOLE_D - 0.35, direction=-1
+        )
+    p += pcb_clip(HAT_X0 + 10.5, HAT_Y0, "x", -1, PLATE_BACK_Z, HAT_STANDOFF_H, HAT_PCB_T, -1)
+    p += pcb_clip(HAT_X0 + 54.5, HAT_Y0, "x", -1, PLATE_BACK_Z, HAT_STANDOFF_H, HAT_PCB_T, -1)
+    p += pcb_clip(HAT_X0 + 10.5, HAT_Y0 + HAT_H, "x", 1, PLATE_BACK_Z, HAT_STANDOFF_H, HAT_PCB_T, -1)
     return p
 
 
-def tie_anchor(x, y) -> Part:
-    a = box(x - 3, x + 3, y - 4, y + 4, RIM_Z + 4.5, RIM_Z)
-    return a - box(x - 4, x + 4, y - 2, y + 2, RIM_Z + 2.8, RIM_Z + 1.0)
-
-
 def back_cover() -> Part:
-    """Carries the Pi and HAT. Prints outer face down."""
+    """Tool-free snap-fit cover carrying the Pi at bottom-right. Prints outer face down."""
     back = -DEPTH
-    b = slab(RectangleRounded(W, H, CORNER_R), RIM_Z, back)
+    # Outer cover slab with matching 45° back bevel
+    b = Pos(0, 0, back + EDGE_CHAMFER) * extrude(
+        RectangleRounded(W, H, CORNER_R), amount=EDGE_CHAMFER, dir=(0, 0, -1), taper=45
+    )
+    b += slab(RectangleRounded(W, H, CORNER_R), RIM_Z, back + EDGE_CHAMFER)
 
-    for x, y in BOSSES:
-        b -= cyl(x, y, SCREW_CLEAR_D, RIM_Z + 1, back - 1)
-        b -= cyl(x, y, SCREW_HEAD_D, back + SCREW_HEAD_DEPTH, back - 1)
+    # Stepped inner alignment lip
+    lip_x = IN_X - LIP_CLEAR
+    lip_y = IN_Y - LIP_CLEAR
+    lip_r = max(IN_R - LIP_CLEAR, 1.0)
+    lip = slab(RectangleRounded(2 * lip_x, 2 * lip_y, lip_r), RIM_Z + LIP_H, RIM_Z - 0.01)
+    lip -= slab(
+        RectangleRounded(2 * (lip_x - LIP_T), 2 * (lip_y - LIP_T), max(lip_r - LIP_T, 1.0)),
+        RIM_Z + LIP_H + 1,
+        RIM_Z - 1,
+    )
 
-    for x0, y0, holes, h in (
-        (PI_X0, PI_Y0, PI_HOLES, PI_STANDOFF_H),
-        (HAT_X0, HAT_Y0, HAT_HOLES, HAT_STANDOFF_H),
-    ):
-        for hx, hy in holes:
-            b += cyl(x0 + hx, y0 + hy, STANDOFF_D, RIM_Z + h, RIM_Z - 0.01)
-            b -= cyl(x0 + hx, y0 + hy, M25_PILOT_D, RIM_Z + h + 1, back + 0.8)
+    # Clear the lip along the Pi's right edge so it fits right up against the port wall
+    if PORT_NOTCH:
+        lip -= box(
+            IN_X - 6.0, W / 2 + 1, PI_Y0, PI_Y0 + PI_W + 1.0, RIM_Z + LIP_H + 1, RIM_Z - 1
+        )
 
-    b += union([tie_anchor(x, y) for x, y in TIE_ANCHORS])
+    # Relief slots on either side of each snap tab so tabs flex cleanly
+    for sx in SNAP_XS:
+        for sy in (-1, 1):
+            for dx in (-7.5, 7.5):
+                lip -= box(
+                    sx + dx - 0.6,
+                    sx + dx + 0.6,
+                    sy * (lip_y - LIP_T / 2) - LIP_T,
+                    sy * (lip_y - LIP_T / 2) + LIP_T,
+                    RIM_Z + LIP_H + 1,
+                    RIM_Z + 0.6,
+                )
 
-    # Vents over the Pi, avoiding its standoffs, plus an intake row lower down.
-    for i in range(8):
-        x = PI_X0 + 13 + i * 7.5
-        b -= slab(Pos(x, PI_Y0 + PI_H / 2) * SlotOverall(36, 2.5, rotation=90), RIM_Z + 1, back - 1)
-    for i in range(6):
-        x = PI_X0 + 15 + i * 10
-        b -= slab(Pos(x, -IN_Y + 14) * SlotOverall(16, 2.5, rotation=90), RIM_Z + 1, back - 1)
+    b += lip
 
-    for x, y in KEYHOLES:
-        b -= cyl(x, y, 8.5, RIM_Z + 1, back - 1)
-        b -= slab(Pos(x, y + 4) * SlotOverall(12.2, 4.2, rotation=90), RIM_Z + 1, back - 1)
+    # 45° diamond detent bumps on the snap tabs
+    for sx in SNAP_XS:
+        for sy in (-1, 1):
+            bump = (
+                Pos(sx, sy * lip_y, RIM_Z + 3.0)
+                * Rot(45, 0, 0)
+                * Box(12.0, 0.9, 0.9)
+            )
+            b += bump
+
+    # Subtle bottom-center thumbnail pry notch
+    b -= box(-7.0, 7.0, -H / 2 - 1, -H / 2 + 1.2, RIM_Z + 0.01, RIM_Z - 1.8)
+
+    # Tool-free Pi mount (rotated 90° CCW): 4 tapered locating pegs + 3 edge snap-clips
+    for hx, hy in PI_HOLES:
+        px, py = pi_xy(hx, hy)
+        b += peg_standoff(px, py, RIM_Z, PI_STANDOFF_H, PI_HOLE_D - 0.35, direction=1)
+    # Bottom edge clips clear of microSD slot (at x ≈ PI_X0 + 28)
+    b += pcb_clip(PI_X0 + 11.0, PI_Y0, "x", -1, RIM_Z, PI_STANDOFF_H, PI_PCB_T, 1)
+    b += pcb_clip(PI_X0 + 45.0, PI_Y0, "x", -1, RIM_Z, PI_STANDOFF_H, PI_PCB_T, 1)
+    # Left edge clip clear of GPIO header (ends at y = PI_Y0 + 58)
+    b += pcb_clip(PI_X0, PI_Y0 + 70.0, "y", -1, RIM_Z, PI_STANDOFF_H, PI_PCB_T, 1)
+
+    # Gentle backing-plate retainer pillars (0.3 mm gap so glass is never loaded)
+    b += union(
+        [cyl(x, y, PILLAR_D, PLATE_BACK_Z - PILLAR_CLEAR, RIM_Z - 0.01) for x, y in PILLARS]
+    )
+
+    # Vents behind the rotated Pi's SoC
+    for i in range(5):
+        y = PI_Y0 + 16.0 + i * 7.0
+        b -= slab(Pos(PI_X0 + 28.0, y) * SlotOverall(24, 2.5, rotation=0), RIM_Z + 1, back - 1)
+
     return b
 
 
-def mic_insert(grille: bool) -> Part:
-    """Friction-fit plug for the mic pod opening; the grille version has holes and an LED hole."""
-    iw, ih = MIC_W - 0.3, MIC_H - 0.3
-    m = box(-iw / 2 - 2, iw / 2 + 2, -ih / 2 - 2, ih / 2 + 2, 0, 1.0)
-    m += box(-iw / 2, iw / 2, -ih / 2, ih / 2, 1.0, 1.0 + WALL)
-    if grille:
-        for gx in range(-4, 4):
-            for gy in range(-1, 2):
-                m -= cyl(gx * 2.6 + 1.3, gy * 3.0, MIC_HOLE_D, 10, -1)
-        m -= cyl(iw / 2 - 3, 0, LED_HOLE_D, 10, -1)
-    return m
-
-
 def knob_cap() -> Part:
-    """Push-on knob for a D-shaft. Prints top face down."""
-    d, h = 26.0, 14.0
-    k = Cylinder(d / 2, h, align=(C, C, MIN))
-    for i in range(24):
-        k -= Rot(0, 0, i * 15) * Pos(d / 2 + 0.4, 0, 2) * Cylinder(1.2, h, align=(C, C, MIN))
-    flat_cut = ENC_SHAFT_FLAT - ENC_SHAFT_D / 2
-    shaft = Circle(ENC_SHAFT_D / 2 + 0.1) & Pos((flat_cut - ENC_SHAFT_D / 2) / 2 + 0.05, 0) * Rectangle(
-        ENC_SHAFT_D / 2 + flat_cut + 0.1, ENC_SHAFT_D + 1
+    """Smooth playful dial for the KY-040 shaft. Prints top face down."""
+    bevel = 2.5
+    k = Pos(0, 0, bevel) * extrude(
+        Circle(KNOB_D / 2), amount=bevel, dir=(0, 0, -1), taper=45
     )
-    k -= Pos(0, 0, 4) * extrude(shaft, amount=h)
+    k += Pos(0, 0, bevel) * Cylinder(KNOB_D / 2, KNOB_H - bevel, align=(C, C, MIN))
+
+    # Counterbore on the underside to hide the KY-040's M7 hex nut
+    k -= Pos(0, 0, KNOB_H - 3.5) * Cylinder(13.0 / 2, 4.0, align=(C, C, MIN))
+
+    # 6 mm shaft bore (D-shaft or round)
+    if KNOB_SHAFT_TYPE == "d":
+        flat_cut = ENC_SHAFT_FLAT - ENC_SHAFT_D / 2
+        shaft = Circle(ENC_SHAFT_D / 2 + 0.15) & Pos(
+            (flat_cut - ENC_SHAFT_D / 2) / 2 + 0.05, 0
+        ) * Rectangle(ENC_SHAFT_D / 2 + flat_cut + 0.2, ENC_SHAFT_D + 1)
+        k -= Pos(0, 0, 3.0) * extrude(shaft, amount=KNOB_H)
+    else:
+        k -= Pos(0, 0, 3.0) * Cylinder(ENC_SHAFT_D / 2 + 0.15, KNOB_H, align=(C, C, MIN))
     return k
 
 
 def stand() -> Part:
-    """Desk cradle; the case's bottom edge drops into the tilted slot."""
-    s = Box(STAND_W, STAND_L, STAND_H, align=(C, MIN, MIN))
-    s -= Pos(0, 24, 8) * Rot(-STAND_TILT, 0, 0) * Box(W + 1, DEPTH + 0.6, 80, align=(C, C, MIN))
+    """Low-profile rounded desk cradle centered under the case."""
+    stand_h = STAND_SLOT_Z + 16.0
+    s = extrude(RectangleRounded(STAND_W, STAND_L, 10.0), amount=stand_h)
+    s -= (
+        Pos(0, 2.0, STAND_SLOT_Z)
+        * Rot(-STAND_TILT, 0, 0)
+        * Box(W + 2, DEPTH + 0.8, 80, align=(C, C, MIN))
+    )
     return s
 
 
@@ -301,18 +460,107 @@ def stand() -> Part:
 
 
 def component_proxies() -> dict[str, Part]:
-    """Rough blocks for the bought parts, used for clash checks and the assembly view."""
+    """Rough blocks for bought parts and cable plugs, used for clash checks and assembly view."""
     pi_back = RIM_Z + PI_STANDOFF_H
-    hat_back = RIM_Z + HAT_STANDOFF_H
+    hat_back = PLATE_BACK_Z - HAT_STANDOFF_H
+
+    pi_pcb = box(PI_X0, PI_X0 + PI_H, PI_Y0, PI_Y0 + PI_W, pi_back + 0.01, pi_back + PI_PCB_T)
+    for hx, hy in PI_HOLES:
+        px, py = pi_xy(hx, hy)
+        pi_pcb -= cyl(px, py, PI_HOLE_D + 0.4, pi_back + PI_PCB_T + 1, pi_back - 1)
+
+    hat_pcb = box(HAT_X0, HAT_X0 + HAT_W, HAT_Y0, HAT_Y0 + HAT_H, hat_back - 0.01, hat_back - HAT_PCB_T)
+    for hx, hy in HAT_HOLES:
+        hat_pcb -= cyl(
+            HAT_X0 + hx, HAT_Y0 + hy, HAT_HOLE_D + 0.4, hat_back + 1, hat_back - HAT_PCB_T - 1
+        )
+
+    pi_parts = box(
+        PI_X0 + 2.0,
+        PI_X0 + PI_H - 0.5,
+        PI_Y0 + 2.0,
+        PI_Y0 + PI_W - 0.5,
+        pi_back + PI_PCB_T + 0.01,
+        pi_back + PI_PCB_T + PI_PARTS_H,
+    )
+    for hx, hy in PI_HOLES:
+        px, py = pi_xy(hx, hy)
+        pi_parts -= cyl(px, py, 6.2, pi_back + PI_PCB_T + 5.0, pi_back + PI_PCB_T - 1.0)
+
+    hat_parts = box(
+        HAT_X0 + 2.0,
+        HAT_X0 + HAT_W - 2.0,
+        HAT_Y0 + 2.0,
+        HAT_Y0 + HAT_H - 2.0,
+        hat_back - HAT_PCB_T - 0.01,
+        hat_back - HAT_PCB_T - HAT_PARTS_H,
+    )
+    for hx, hy in HAT_HOLES:
+        hat_parts -= cyl(
+            HAT_X0 + hx, HAT_Y0 + hy, 6.2, hat_back - HAT_PCB_T + 1.0, hat_back - HAT_PCB_T - 5.0
+        )
+
     return {
-        "panel": box(-PANEL_W / 2, PANEL_W / 2, PANEL_CY - PANEL_H / 2, PANEL_CY + PANEL_H / 2,
-                     -FRONT_T - 0.02, PANEL_BACK_Z),
-        "pi": box(PI_X0, PI_X0 + PI_W, PI_Y0, PI_Y0 + PI_H, pi_back + 0.01,
-                  pi_back + PI_PCB_T + PI_PARTS_H),
-        "hat": box(HAT_X0, HAT_X0 + HAT_W, HAT_Y0, HAT_Y0 + HAT_H, hat_back + 0.01,
-                   hat_back + HAT_PCB_T + HAT_PARTS_H),
-        "encoder": box(KNOB_X - ENC_BODY / 2, KNOB_X + ENC_BODY / 2, KNOB_Y - ENC_BODY / 2,
-                       KNOB_Y + ENC_BODY / 2, -FRONT_T - 0.02, -FRONT_T - ENC_BODY_H),
+        "panel": box(
+            -PANEL_W / 2,
+            PANEL_W / 2,
+            PANEL_BOTTOM,
+            PANEL_BOTTOM + PANEL_H,
+            -FRONT_T - 0.02,
+            PANEL_BACK_Z,
+        ),
+        "pi_pcb": pi_pcb,
+        "pi_parts": pi_parts,
+        "gpio_plugs": box(
+            PI_X0 + (PI_H - GPIO_Y1),
+            PI_X0 + (PI_H - GPIO_Y0),
+            PI_Y0 + GPIO_X0,
+            PI_Y0 + GPIO_X1,
+            pi_back + PI_PCB_T + PI_PARTS_H + 0.01,
+            pi_back + PI_PCB_T + GPIO_PLUG_H,
+        ),
+        "hat_pcb": hat_pcb,
+        "hat_socket": box(
+            HAT_X0 + 7.0,
+            HAT_X0 + 58.0,
+            HAT_Y0 + HAT_H - 7.0,
+            HAT_Y0 + HAT_H - 1.5,
+            PLATE_BACK_Z - 0.1,
+            hat_back + 0.01,
+        ),
+        "hat_parts": hat_parts,
+        "ky040_body": box(
+            KNOB_X - 6.25,
+            KNOB_X + 6.25,
+            KNOB_Y - 6.25,
+            KNOB_Y + 6.25,
+            -FRONT_T - 0.02,
+            -FRONT_T - 6.5,
+        ),
+        "ky040_pcb": box(
+            KNOB_X - KY040_LEFT_PCB,
+            KNOB_X + KY040_RIGHT_PCB,
+            KNOB_Y - KY040_W / 2,
+            KNOB_Y + KY040_W / 2,
+            -FRONT_T - 6.51,
+            -FRONT_T - 8.5,
+        ),
+        "ky040_plugs": box(
+            KNOB_X + KY040_RIGHT_PCB + 0.02,
+            KNOB_X + KY040_RIGHT_PLUGS,
+            KNOB_Y - 7.5,
+            KNOB_Y + 7.5,
+            -FRONT_T - 6.5,
+            -FRONT_T - KY040_DEPTH,
+        ),
+        "usbc_plug": box(
+            PI_X0 + PI_H + 0.05,
+            W / 2 + 12.0,
+            PI_Y0 + PI_USBC_X - 6.0,
+            PI_Y0 + PI_USBC_X + 6.0,
+            pi_back + PI_PCB_T,
+            pi_back + PI_PCB_T + 7.5,
+        ),
     }
 
 
@@ -320,20 +568,18 @@ def check(parts: dict[str, Part]) -> list[str]:
     problems = []
     if W > 220 or H > 220:
         problems.append(f"case {W:.0f}x{H:.0f} mm may not fit a 220 mm bed")
-    pi_front = RIM_Z + PI_STANDOFF_H + PI_PCB_T + PI_PARTS_H
-    if pi_front > PLATE_BACK_Z - 1:
-        problems.append(f"Pi parts reach z={pi_front:.1f}, backing plate is at {PLATE_BACK_Z:.1f}")
     proxies = component_proxies()
     for pname, proxy in proxies.items():
-        for name in ("tray", "back_cover", "backing_plate"):
-            v = (proxy & parts[name]).volume
+        for name, part in parts.items():
+            v = (proxy & part).volume
             if v > 0.5:
                 problems.append(f"{pname} overlaps {name} by {v:.1f} mm³")
     names = list(proxies)
     for i, a in enumerate(names):
-        for b in names[i + 1:]:
-            if (proxies[a] & proxies[b]).volume > 0.5:
-                problems.append(f"{a} overlaps {b}")
+        for b in names[i + 1 :]:
+            v = (proxies[a] & proxies[b]).volume
+            if v > 0.5:
+                problems.append(f"{a} overlaps {b} by {v:.1f} mm³")
     return problems
 
 
@@ -349,24 +595,33 @@ def main():
     printable = {
         "tray": Rot(0, 180, 0) * parts["tray"],
         "back_cover": Pos(0, 0, DEPTH) * parts["back_cover"],
-        "backing_plate": Pos(0, 0, -PLATE_BACK_Z) * parts["backing_plate"],
-        "mic_plug": mic_insert(grille=False),
-        "mic_grille": mic_insert(grille=True),
+        "backing_plate": Pos(0, 0, PLATE_FRONT_Z) * Rot(0, 180, 0) * parts["backing_plate"],
         "knob": knob_cap(),
         "stand": stand(),
     }
     for name, part in printable.items():
+        z_min = part.bounding_box().min.Z
+        if abs(z_min) > 0.05:
+            problems.append(f"{name}.stl is not flat on build plate (z_min={z_min:.2f} mm)")
         export_stl(part, str(OUT / f"{name}.stl"))
-        print(f"{name:14s} {part.volume / 1000:7.1f} cm³")
+        print(f"{name:14s} {part.volume / 1000:7.1f} cm³  (z_min={z_min:.2f})")
 
-    knob = Pos(KNOB_X, KNOB_Y, 2) * knob_cap()
-    mic = Pos(MIC_X, H / 2 + 1, MIC_Z) * Rot(90, 0, 0) * mic_insert(grille=True)
+    knob = Pos(KNOB_X, KNOB_Y, 1.5 + KNOB_H) * Rot(0, 180, 0) * knob_cap()
     assembly = Compound(
-        children=list(parts.values()) + [knob, mic] + list(component_proxies().values())
+        children=list(parts.values()) + [knob] + list(component_proxies().values())
     )
     export_step(assembly, str(OUT / "assembly.step"))
 
-    print(f"case {W:.1f} x {H:.1f} x {DEPTH:.1f} mm")
+    side = (W - ACTIVE_W) / 2
+    top = H / 2 - (PANEL_CY + ACTIVE_OFFSET_Y + ACTIVE_H / 2)
+    bottom = (PANEL_CY + ACTIVE_OFFSET_Y - ACTIVE_H / 2) + H / 2
+    knob_left = (KNOB_X - KNOB_D / 2) + W / 2
+    knob_bottom = (KNOB_Y - KNOB_D / 2) + H / 2
+    gpio_clearance = PLATE_BACK_Z - (RIM_Z + PI_STANDOFF_H + PI_PCB_T)
+    print(f"case {W:.1f} x {H:.1f} x {DEPTH:.1f} mm (corner R={CORNER_R:.1f})")
+    print(f"visible bezel: sides {side:.1f}, top {top:.1f}, bottom {bottom:.1f} mm")
+    print(f"knob outer bezel: left {knob_left:.1f} mm, bottom {knob_bottom:.1f} mm")
+    print(f"GPIO cable clearance above Pi PCB: {gpio_clearance:.1f} mm")
     for p in problems:
         print("WARNING:", p)
     if not problems:
