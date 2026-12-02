@@ -1,7 +1,8 @@
 """Runs one code tool in a fresh Monty worker process.
 
 The code defines `async def run(inputs, ctx)` and returns JSON. `ctx.fetch(url, ...)`
-makes a request and `ctx.secrets[name]` is a random marker that `fetch` swaps for the
+makes a request (an image comes back as a stand-in, swapped for its data URL in the
+output) and `ctx.secrets[name]` is a random marker that `fetch` swaps for the
 secret. Nothing else reaches outside.
 """
 
@@ -46,6 +47,7 @@ class _Response:
         self.ok = 200 <= data["status"] < 300
         self.headers = data["headers"]
         self.text = data["text"]
+        self.image = data["image"]
 
     def json(self):
         return _json.loads(self.text)
@@ -119,7 +121,8 @@ async def run_code(
         except (OSError, RuntimeError) as exc:
             message = f"the sandbox couldn't run: {exc}"
         else:
-            return SandboxResult(fetcher.scrub_value(output), fetcher.records, fetcher.scrub(logs.text))
+            output = fetcher.fill_images(fetcher.scrub_value(output))
+            return SandboxResult(output, fetcher.records, fetcher.scrub(logs.text))
         finally:
             await fetcher.close()
     raise SandboxError(fetcher.scrub(message)[:2000], fetcher.records, fetcher.scrub(logs.text))

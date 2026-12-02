@@ -73,7 +73,7 @@ def _placement_lines(
     return lines
 
 
-async def describe_screen(db: Database, screen: Screen) -> str:
+async def describe_screen(db: Database, screen: Screen, *, problems_only: bool = False) -> str:
     page = await render_screen(db, screen)
     try:
         measured = await measure(page.html)
@@ -98,6 +98,9 @@ async def describe_screen(db: Database, screen: Screen) -> str:
     if measured is None:
         lines.append("Couldn't measure the rendered page, so text and overflow are unchecked.")
     problems = sum("PROBLEM:" in line for line in lines)
+    if problems_only:
+        found = [line.strip() for line in lines if "PROBLEM:" in line]
+        return "\n".join([lines[0], *found] if found else [lines[0], "No problems found."])
     if screen.placements:
         lines.append(f"{problems} problem(s) to fix." if problems else "No problems found.")
     return "\n".join(lines)

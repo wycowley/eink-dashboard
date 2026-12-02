@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.llm.client import API_KEY_SECRETS, Message, get_provider
 from app.models.common import Model
 from app.tools.base import register
+from app.tools.images import hide_images
 
 INSTRUCTIONS = """\
 You transform data for a small monochrome e-ink dashboard.
@@ -52,6 +53,7 @@ class LLMTransformOutput(Model):
 
 
 def _format_data(data: Any) -> str:
+    data = hide_images(data)
     return data if isinstance(data, str) else json.dumps(data, indent=2, ensure_ascii=False)
 
 

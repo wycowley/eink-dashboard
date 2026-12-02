@@ -18,6 +18,9 @@ from app.services import mcp as mcp_service
 from .base import AgentTool, ToolContext
 
 
+MAX_NAMES = 10
+
+
 class ConnectMcpInput(Model):
     url: str = Field(description="The server's Streamable HTTP endpoint, e.g. https://mcp.notion.com/mcp.")
 
@@ -98,7 +101,9 @@ async def _connect(ctx: ToolContext, data: ConnectMcpInput) -> dict[str, Any]:
         out["error"] = result.error
     for key in ("added", "updated", "removed", "kept"):
         if names := getattr(result, key):
-            out[f"tools_{key}"] = names
+            out[f"tools_{key}"] = names[:MAX_NAMES]
+            if len(names) > MAX_NAMES:
+                out[f"tools_{key}_count"] = len(names)
     return out
 
 
@@ -107,8 +112,8 @@ CONNECT_MCP_SERVER = AgentTool(
     description=(
         "Connect a remote MCP server (or reconnect one) and save its tools. The user "
         "approves a new server first and may sign in on its site; you never see "
-        "credentials. Returns result: connected (with the tool names added, updated or "
-        "removed), declined, cancelled, timed_out, needs_sign_in, invalid_url or failed "
+        "credentials. Returns result: connected (with some of the tool names added, updated "
+        "or removed, and counts), declined, cancelled, timed_out, needs_sign_in, invalid_url or failed "
         "(with error). Don't ask again after declined."
     ),
     input_model=ConnectMcpInput,

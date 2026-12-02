@@ -20,7 +20,7 @@ from ..calls import call_user_tool
 from .base import AgentTool, ToolContext
 from .code import CODE_TOOLS, preview, update_code_tool
 from .mcp import CONNECT_MCP_SERVER
-from .oauth import START_OAUTH, describe as describe_sign_ins
+from .oauth import START_OAUTH
 from .read import NoInput
 from .undo import UNDO_CHANGES
 
@@ -92,14 +92,10 @@ async def _list_integrations(ctx: ToolContext, data: NoInput) -> dict[str, Any]:
         "connections": [
             c.model_dump(
                 mode="json",
-                include={
-                    "id", "provider", "display_name", "type", "status", "last_error",
-                    "last_ok_at", "secret_names", "allowed_hosts", "url", "scopes",
-                },
+                include={"id", "display_name", "type", "status", "last_error", "secret_names", "scopes"},
             )
             for c in all_connections
         ],
-        "sign_in_providers": describe_sign_ins(),
     }
 
 
@@ -173,10 +169,9 @@ INTEGRATION_TOOLS = [
     AgentTool(
         name="list_integrations",
         description=(
-            "List the user's services: each namespace with its kind, connection and tool "
-            "count (tool names too, except for MCP servers, whose tools you find with "
-            "tool_search), every connection (status, which secrets are stored, hosts its keys may go to), and "
-            "the providers the user can sign in to with start_oauth. Never shows secret values."
+            "List the user's services (kind, connection, tool count; tool names too, except "
+            "for MCP servers, whose tools you find with tool_search) and their connections "
+            "(status, error, which secrets are stored, and for a sign-in its scopes). Never shows secret values."
         ),
         input_model=NoInput,
         handler=_list_integrations,

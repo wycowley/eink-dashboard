@@ -23,7 +23,17 @@ from .errors import ToolInUse
 from .journal import Journal
 
 MAX_DESCRIPTION = 1000
-TEXT_OUTPUT = {"type": "object", "properties": {"text": {"type": "string"}}}
+TEXT_OUTPUT = {
+    "type": "object",
+    "properties": {
+        "text": {"type": "string"},
+        "images": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Images the tool returned, as data: URLs. Only present when there are any.",
+        },
+    },
+}
 
 Outcome = Literal["connected", "needs_sign_in", "cancelled", "timed_out", "declined", "failed"]
 

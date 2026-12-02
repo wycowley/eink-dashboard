@@ -84,7 +84,7 @@ Callers (automations, the "test this tool" endpoint, agents) go through the regi
 
 | Kind | Where it lives | Examples |
 |---|---|---|
-| `builtin` | Python in `tools/builtin/`, in source control | weather, `rss_items`, `gmail_messages`, `llm_transform` |
+| `builtin` | Python in `tools/builtin/`, in source control | weather, `rss_items`, `gmail_messages`, `llm_transform`, `panel_image` |
 | `mcp` | A remote MCP server's tools, saved when it is connected; the server is the tool's `mcp` connection. Called by `tools/mcp.py` | Notion, GitHub |
 | `code` | User- or LLM-written Python in SQLite, run by `tools/sandbox/` | an API the user describes to the agent, a custom scraper |
 
@@ -93,11 +93,14 @@ app/tools/
   base.py          # Tool interface + registry
   schema.py        # input defaults, output schema from a sample
   mcp.py           # generic remote MCP client on the MCP SDK: list_tools, call_tool
+  images.py        # images as data: URLs; hide_images keeps their bytes out of LLM prompts
   builtin/
     weather.py
     rss.py         # rss_items: RSS/Atom feeds, merged newest first
     gmail.py       # gmail_messages: on the Google sign-in (see SignIn)
     llm_transform.py
+    panel_image.py # panel_image: fit a picture to a box, black and white
+    download.py    # checked downloads from URLs we didn't choose
     text.py        # HTML to plain text for summaries
   sandbox/         # runs code tools in Monty
     runner.py      # one run: fresh worker process, limits, JSON in and out
@@ -107,6 +110,7 @@ app/tools/
 ```
 
 - **Every tool belongs to a namespace** (a service or API, under ~10 tools). Agents get them as Responses API `namespace` entries with `defer_loading: true` plus `tool_search`, so namespace and tool descriptions are what make tools findable. Namespaces are separate from connections.
+- **Images** travel as `data:` URLs. An MCP tool's image content (and image resources) is added to its output under `images`. In a code tool, `ctx.fetch` of an `image/*` response gives the code only a stand-in (`r.image`), kept out of the sandbox's memory and output limit, which the runner swaps for the data URL in the output (at most 3 images of 10 MB per run). `panel_image` turns one into a PNG at the size it is shown, thresholded (`drawing`) or dithered (`photo`), so the screenshot doesn't scale it again. The agent and `llm_transform` never see the bytes: `tools/images.hide_images` replaces each with a short note.
 - **Builtins register themselves** with a decorator when imported. MCP and code tools are loaded into the registry from SQLite.
 - **Builtins on a sign-in** set `sign_in = SignIn(provider, access)`. Their row has no connection: the executor uses the provider's `oauth` connection and fails with a clear message if there is none or it lacks that access.
 - **Tools never read the secrets table.** The caller passes in the secrets each tool needs. This matters most for sandboxed code.
@@ -170,7 +174,7 @@ Built: `display/render.py` and the route in `api/render.py` (mounted at `/render
 - **Missing state renders as nothing**, so a widget whose automation hasn't run yet is blank, not broken.
 - **A template that fails** becomes a dashed box with the error; the other widgets still render.
 - **Each widget is in its own shadow root**, so one widget's CSS can't affect another.
-- **The page's Content-Security-Policy** (a `<meta>` tag, so it also applies in the screenshot) blocks scripts and all network access except `https:` images, so a template can show a picture whose URL is in state (`<img src="{{ state["music.now"].art_url }}">`). A template could leak state through an image URL; a backend image proxy would close that and isn't built.
+- **The page's Content-Security-Policy** (a `<meta>` tag, so it also applies in the screenshot) blocks scripts and all network access except `https:` images, so a template can show a picture whose URL is in state (`<img src="{{ state["music.now"].art_url }}">`). A template could leak state through an image URL; a backend image proxy would close that and isn't built. `data:` images are allowed too, for pictures stored in state (`panel_image` output).
 - **Planned:** a built-in icon set templates use by name (with the `layout` skill), and later user uploads served from the backend.
 
 - A widget can't be deleted while a screen places it.

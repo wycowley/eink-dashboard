@@ -22,6 +22,7 @@ from app.models.namespace import NAME_PATTERN
 from app.runtime.executor import DraftRun, resolve_inputs, run_draft
 from app.services import approvals
 from app.services import tools as service
+from app.tools.images import hide_images
 from app.tools.schema import infer_schema, with_defaults
 
 from .base import AgentTool, ToolContext, ask
@@ -30,7 +31,7 @@ PREVIEW_CHARS = 6_000
 
 
 def preview(value: Any) -> str:
-    text = value if isinstance(value, str) else json.dumps(value, default=str)
+    text = value if isinstance(value, str) else json.dumps(hide_images(value), default=str)
     return text if len(text) <= PREVIEW_CHARS else text[:PREVIEW_CHARS] + " [truncated]"
 
 

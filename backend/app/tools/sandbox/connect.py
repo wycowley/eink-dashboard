@@ -21,15 +21,20 @@ TIMEOUT_SECONDS = 20.0
 MAX_RESPONSE_BYTES = 2_000_000
 
 
-async def read_text(response: httpx2.Response) -> str:
-    """The body of a streamed response, up to MAX_RESPONSE_BYTES."""
+async def read_bytes(response: httpx2.Response, max_bytes: int = MAX_RESPONSE_BYTES) -> bytes:
+    """The body of a streamed response, up to `max_bytes`."""
     chunks, size = [], 0
     async for chunk in response.aiter_bytes():
         size += len(chunk)
-        if size > MAX_RESPONSE_BYTES:
-            raise Failed(f"the response is larger than {MAX_RESPONSE_BYTES // 1_000_000} MB")
+        if size > max_bytes:
+            raise Failed(f"the response is larger than {max_bytes // 1_000_000} MB")
         chunks.append(chunk)
-    return b"".join(chunks).decode(response.encoding or "utf-8", errors="replace")
+    return b"".join(chunks)
+
+
+async def read_text(response: httpx2.Response) -> str:
+    """The body of a streamed response, up to MAX_RESPONSE_BYTES."""
+    return (await read_bytes(response)).decode(response.encoding or "utf-8", errors="replace")
 
 
 def host_of(url: httpx2.URL) -> tuple[str, str]:

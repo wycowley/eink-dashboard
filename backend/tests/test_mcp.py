@@ -1,4 +1,5 @@
 import contextlib
+import io
 import json
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -409,3 +410,31 @@ async def test_server_prefixes_are_not_doubled(db, fake):
     assert out["tools_updated"] == ["fake_lookup"]
     assert await tools.get_by_name(db, "fake_lookup") is not None
     assert await tools.get_by_name(db, "fake_fake_find") is not None
+
+
+async def test_images_come_back_as_data_urls(db, fake):
+    from mcp.server.mcpserver import Image as McpImage
+    from PIL import Image
+
+    from app.agent.tools.base import format_output
+    from app.tools.builtin.panel_image import PanelImageTool
+
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buf, format="PNG")
+    server = _server()
+
+    @server.tool()
+    def snapshot() -> McpImage:
+        """A picture."""
+        return McpImage(data=buf.getvalue(), format="png")
+
+    async with fake(server):
+        await _connect(_ctx(db, []))
+        out = await executor.call_tool(db, "fake_snapshot", {})
+
+    (image,) = out["images"]
+    assert image.startswith("data:image/png;base64,")
+    assert "base64" not in format_output(out) and "image/png" in format_output(out)
+
+    fitted = await PanelImageTool().run({"image": out, "width": 100, "height": 60}, {})
+    assert (fitted["width"], fitted["height"]) == (100, 60)

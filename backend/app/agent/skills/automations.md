@@ -4,25 +4,18 @@ An automation is a trigger plus **one** tool call. Its result is always written 
 
 ## Fields
 
-- `name`: short and plain, e.g. "Weather in Provo". `description`: one sentence, optional.
-- `tool`: the name of one of the user's tools. Find it with tool search; never guess a name or its inputs. The description search shows ends with what the tool returns. `llm_transform` is not in search: see below.
-- `inputs`: the tool's inputs, matching the parameters search shows. Any value, at any depth, can be:
-  - `{"$state": "<key>"}` to pass in a state value.
-  - `{"$now": {...}}` to pass in the time of the run. See "Times" below.
-- `output_key`: where the result goes. Lowercase dotted names: `weather.today`, `email.latest`, `email.summary`. One automation per key; don't reuse a key another automation writes.
-- `schedule`, one of:
-  - `{"kind": "interval", "every_seconds": 1800}`: on a timer. Minimum 60.
-  - `{"kind": "on_change", "keys": ["email.latest"]}`: whenever one of those state keys gets a different value.
-  - `{"kind": "manual"}`: only when run by hand.
+- `name`: short and plain, e.g. "Weather in Provo". `description`: optional.
+- `tool`: the name of one of the user's tools. Find it with tool search; never guess a name or its inputs. `llm_transform` and `panel_image` aren't in search: see below.
+- `inputs`: the tool's inputs. Any value, at any depth, can be `{"$state": "<key>"}` (a state value) or `{"$now": {...}}` (the time of the run, see Times).
+- `output_key`: where the result goes. Lowercase dotted names: `weather.today`, `email.summary`. One automation per key.
+- `schedule`: `{"kind": "interval", "every_seconds": 1800}` (minimum 60), `{"kind": "on_change", "keys": ["email.latest"]}` (a key gets a different value), or `{"kind": "manual"}`.
 - `enabled`: false pauses it.
 
-## Choosing a schedule
-
-The display refreshes at most once a minute, so nothing needs to run faster than that. Pick the slowest interval that still feels current: weather every 30 minutes, calendar every 15, email every 5.
+The display refreshes at most once a minute. Pick the slowest interval that still feels current: weather 30 minutes, calendar 15, email 5.
 
 ## More than one step
 
-Chain automations through state. One fetches raw data on an interval; the next triggers `on_change` of that key and reads it with `$state`:
+Chain automations through state: one fetches on an interval, the next triggers `on_change` of that key and reads it with `$state`. Loops are rejected.
 
 ```
 fetch emails      interval 300              → email.latest
@@ -30,36 +23,41 @@ summarize emails  on_change [email.latest]  → email.summary
                   tool llm_transform, inputs {"prompt": "...", "data": {"$state": "email.latest"}}
 ```
 
-Automations that would trigger each other in a loop are rejected.
-
 ## Times
 
-Never write a fixed date into inputs: it goes stale. Use `{"$now": {...}}`, which becomes the time when the automation runs, in the display's local timezone. All fields are optional:
+Never write a fixed date into inputs: it goes stale. `{"$now": {...}}` becomes the run's time in the display's timezone. All fields optional:
 
-- `offset`: shift by `30m`, `-2h`, `7d` or `1w`.
-- `start_of`: then round down to the start of the `hour`, `day`, `week` (Monday) or `month`.
-- `format`: `iso` (default, `2026-11-27T09:30:00-07:00`), `date` (`2026-11-27`) or `unix` (seconds).
+- `offset`: `30m`, `-2h`, `7d`, `1w`.
+- `start_of`: round down to `hour`, `day`, `week` (Monday) or `month`.
+- `format`: `iso` (default), `date` or `unix`.
 
-The next week of calendar events: `"timeMin": {"$now": {}}`, `"timeMax": {"$now": {"offset": "7d"}}`. All of today: `{"$now": {"start_of": "day"}}` to `{"$now": {"offset": "1d", "start_of": "day"}}`.
-
-Prefer `start_of` where it fits: inputs that change every run make the output change every run too.
+Next 7 days: `"timeMin": {"$now": {}}`, `"timeMax": {"$now": {"offset": "7d"}}`. All of today: `{"$now": {"start_of": "day"}}` to `{"$now": {"offset": "1d", "start_of": "day"}}`. Prefer `start_of`: inputs that change every run make the output change every run.
 
 ## llm_transform
 
-A tool only automations can use: it runs a language model over data and returns `{"text": "..."}`. Inputs: `prompt` (what to do with the data), `data` (any value, usually `{"$state": "<key>"}`) and optional `max_chars` (enforced length limit).
+Runs a language model over data and returns `{"text": "..."}`. Inputs: `prompt`, `data` (usually `{"$state": "<key>"}`), optional `max_chars`. Use it to summarize, shorten or pick things out of data already in state. Every run costs money: trigger it `on_change` of the raw data, never on an interval; set `max_chars` so the text fits; don't use it for what the data already contains.
 
-Use it to summarize, shorten, rewrite or pick things out of data already in state. Every run costs money, so:
+## Pictures
 
-- Trigger it `on_change` of the raw data, never on an interval.
-- Set `max_chars` so the text fits on the display.
-- Don't use it for what the raw data already contains (a temperature, a title).
+Images reach state as `data:` URLs: an MCP or code tool that returns a picture puts it under `images` in its output. You can't see images or pass one between tools yourself; any result you read only shows a note like `[image/png, about 120 KB, not shown]`. Images only move through state, and the raw image is the wrong size and in color, so chain `panel_image`:
+
+```
+export board   interval 3600                → lucid.board        (output has "images")
+board picture  on_change [lucid.board]      → lucid.board_image
+               tool panel_image, inputs {"image": {"$state": "lucid.board"}, "width": 760, "height": 440}
+```
+
+- `image`: a data: URL, an http(s) URL, or a whole output with `image`/`images` (the first is used).
+- `width`, `height`: its size on screen, so it isn't scaled again (the placement box minus a card's border, padding and label).
+- `style`: `drawing` (default; sharp black and white for diagrams, text) or `photo` (dithered). `fit`: `contain` (default) or `cover`. `trim` (default true) drops white margins.
+
+The output is `{"image": "data:...", "width", "height"}`. Big diagrams get hard to read at 800×480: warn the user, and offer to export only part of it.
 
 ## How to work
 
-1. Look first: `list_automations` and `read_state`, so you don't duplicate what exists.
-2. Create or update the automation.
-3. Run it with `run_automation` and check the value it wrote. For a chain, run the first one and then read state for the last key.
-4. If the run fails, fix the automation with `update_automation` and run it again. If the approach is wrong, call `undo_changes` and start over. Never leave a broken automation behind.
-5. An automation that runs a code tool with network access needs the user's approval of what it sends, where and when. `create_automation` and `update_automation` show the card by themselves. `result: declined` means it wasn't saved. Changing its tool, inputs, schedule or where its data comes from pauses it: `automations_waiting_for_approval` lists those, and `request_automation_approval` asks. If it says the tool has to be approved first, load `integrations`, call `update_tool` with that tool's name and `changes: {}` to ask, then ask for the automation again. Until then the display keeps the last value.
-6. If a run fails because a service isn't connected or a key is missing, stop and tell the user what to connect on the Connections page.
-7. Finish by telling the user in plain words what now happens and how often. Mention that the data still needs a place on a screen if nothing shows it yet.
+1. Look first: `list_automations` and `read_state`.
+2. Create or update the automation, then `run_automation` and check the value. For a chain, run the first and read state for the last key.
+3. If it fails, fix it with `update_automation` and run again. If the approach is wrong, `undo_changes`. Never leave a broken automation behind.
+4. A code tool with network access needs the user's approval of what it sends and where. `create_automation` and `update_automation` show the card themselves; `declined` means it wasn't saved. Changing its tool, inputs, schedule or data source pauses it: `automations_waiting_for_approval` lists those and `request_automation_approval` asks. If the tool itself needs approval first, load `integrations`, call `update_tool` with `changes: {}`, then ask again. Until approved, the display keeps the last value.
+5. If a run fails because a service isn't connected or a key is missing, tell the user what to connect on the Connections page.
+6. Finish by saying in plain words what now happens and how often, and that the data still needs a place on a screen if nothing shows it.

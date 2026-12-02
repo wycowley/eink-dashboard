@@ -1,1 +1,1 @@
-from . import gmail, llm_transform, rss, weather  # noqa: F401
+from . import gmail, llm_transform, panel_image, rss, weather  # noqa: F401

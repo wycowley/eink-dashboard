@@ -12,6 +12,7 @@ from app.models.automation import AutomationPatch
 from app.models.common import Model
 from app.services import approvals
 from app.services import automations as service
+from app.tools.images import hide_images
 
 from .base import AgentTool, ToolContext, ask
 from .code import waiting_for_approval
@@ -19,6 +20,8 @@ from .read import IdInput, NoInput
 from .undo import UNDO_CHANGES
 
 MAX_VALUE_CHARS = 4_000
+# What create/update send back: the model knows the rest, it just wrote it.
+SAVED_FIELDS = {"id", "name", "enabled", "status", "last_run_status", "last_error"}
 
 
 class UpdateAutomationInput(Model):
@@ -101,7 +104,7 @@ async def _waiting(ctx: ToolContext) -> dict[str, Any]:
 async def _described(ctx: ToolContext, automation: Automation) -> dict[str, Any]:
     waiting = await _waiting(ctx)
     current = await service.get(ctx.db, automation.id)
-    return current.model_dump(mode="json") | waiting
+    return current.model_dump(mode="json", include=SAVED_FIELDS) | waiting
 
 
 async def _run(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
@@ -113,7 +116,7 @@ async def _run(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
     }
     entry = await state.get(ctx.db, automation.output_key)
     if automation.last_run_status == "ok" and entry is not None:
-        value = json.dumps(entry.value, default=str)
+        value = json.dumps(hide_images(entry.value), default=str)
         if len(value) > MAX_VALUE_CHARS:
             value = value[:MAX_VALUE_CHARS] + " [truncated]"
         result["value"] = value
@@ -150,7 +153,7 @@ AUTOMATION_TOOLS = [
         name="update_automation",
         description=(
             "Change some fields of an automation and leave the rest. Use "
-            '`{"enabled": false}` to pause one.'
+            '`{"enabled": false}` to pause one. Returns its id, status and last run.'
         ),
         input_model=UpdateAutomationInput,
         handler=_update,

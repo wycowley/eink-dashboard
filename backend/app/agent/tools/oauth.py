@@ -15,27 +15,16 @@ from app.models.common import Model
 from .base import AgentTool, ToolContext
 
 
-class StartOAuthInput(Model):
-    provider: str = Field(description="One of: " + ", ".join(providers.PROVIDERS))
-    access: list[str] = Field(
-        min_length=1,
-        description="What to ask the user to allow, by name, e.g. [\"calendar\"]. "
-        "list_integrations shows each provider's names.",
+def _access_help() -> str:
+    return "What to ask the user to allow, by name. " + "; ".join(
+        f"{p.id}: " + ", ".join(f"{name} ({a.description})" for name, a in p.access.items())
+        for p in providers.PROVIDERS.values()
     )
 
 
-def describe() -> list[dict[str, Any]]:
-    """The providers the agent can offer, for `list_integrations`."""
-    return [
-        {
-            "provider": p.id,
-            "name": p.name,
-            "available": p.client() is not None,
-            "access": {name: a.description for name, a in p.access.items()},
-            "api_hosts": list(p.api_hosts),
-        }
-        for p in providers.PROVIDERS.values()
-    ]
+class StartOAuthInput(Model):
+    provider: str = Field(description="One of: " + ", ".join(providers.PROVIDERS))
+    access: list[str] = Field(min_length=1, description=_access_help())
 
 
 def _usage(connection, provider: providers.OAuthProvider) -> dict[str, Any]:
@@ -44,11 +33,6 @@ def _usage(connection, provider: providers.OAuthProvider) -> dict[str, Any]:
         "account": connection.display_name,
         "access": provider.access_granted(connection.scopes),
         "api_hosts": connection.allowed_hosts,
-        "how_to_use": (
-            f'In code tools: connection_id "{connection.id}", secrets ["{oauth.ACCESS_TOKEN}"], '
-            f'header "Authorization": f"Bearer {{ctx.secrets[\'{oauth.ACCESS_TOKEN}\']}}". '
-            "The token is refreshed for you."
-        ),
     }
 
 

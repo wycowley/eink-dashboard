@@ -68,7 +68,7 @@ async def _view(ctx: ToolContext, screen_id: str) -> str:
 
 
 async def _view_screens_with(ctx: ToolContext, widget_id: str) -> str:
-    """Summaries of every screen that places the widget."""
+    """The first screen that places the widget in full, the others as their problems only."""
     using = [
         screen
         for screen in await screens.list_all(ctx.db)
@@ -76,7 +76,12 @@ async def _view_screens_with(ctx: ToolContext, widget_id: str) -> str:
     ]
     if not using:
         return "Saved. This widget isn't on any screen yet."
-    return "\n\n".join([await describe_screen(ctx.db, screen) for screen in using])
+    return "\n\n".join(
+        [
+            await describe_screen(ctx.db, screen, problems_only=i > 0)
+            for i, screen in enumerate(using)
+        ]
+    )
 
 
 async def _list_screens(ctx: ToolContext, data: NoInput) -> list[dict[str, Any]]:
@@ -235,7 +240,7 @@ LAYOUT_TOOLS = [
         name="update_widget",
         description=(
             "Change some fields of a widget; use it to rewrite a whole template. "
-            "Returns the summary of every screen that places it."
+            "Returns the summary of a screen that places it, and the problems on the others."
         ),
         input_model=UpdateWidgetInput,
         handler=_update_widget,
@@ -244,7 +249,7 @@ LAYOUT_TOOLS = [
         name="edit_widget_template",
         description=(
             "Replace one piece of a widget's template, for small fixes. Returns the "
-            "summary of every screen that places it."
+            "summary of a screen that places it, and the problems on the others."
         ),
         input_model=EditTemplateInput,
         handler=_edit_template,

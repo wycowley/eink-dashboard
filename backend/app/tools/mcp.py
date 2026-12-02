@@ -7,7 +7,16 @@ from typing import Any
 import httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from mcp_types import CallToolResult, TextContent, Tool
+from mcp_types import (
+    BlobResourceContents,
+    CallToolResult,
+    EmbeddedResource,
+    ImageContent,
+    TextContent,
+    Tool,
+)
+
+from .images import data_url
 
 TIMEOUT_SECONDS = 30.0
 
@@ -59,15 +68,35 @@ def _text(result: CallToolResult) -> str:
     return "\n".join(c.text for c in result.content if isinstance(c, TextContent))
 
 
+def _images(result: CallToolResult) -> list[str]:
+    """Image content as data URLs, including images sent as embedded resources."""
+    found = []
+    for c in result.content:
+        if isinstance(c, ImageContent):
+            found.append(data_url(c.mime_type, c.data))
+        elif (
+            isinstance(c, EmbeddedResource)
+            and isinstance(c.resource, BlobResourceContents)
+            and (c.resource.mime_type or "").startswith("image/")
+        ):
+            found.append(data_url(c.resource.mime_type, c.resource.blob))
+    return found
+
+
 async def call_tool(
     url: str, auth: httpx2.Auth | None, name: str, arguments: dict[str, Any]
 ) -> Any:
-    """Structured output when the tool has it, otherwise `{"text": ...}`."""
+    """Structured output when the tool has it, otherwise `{"text": ...}`. Images the
+    tool returns are added as data URLs under `images`."""
     async with _http(auth) as http:
         async with Client(streamable_http_client(url, http_client=http)) as client:
             result = await client.call_tool(name, arguments)
     if result.is_error:
         raise McpError(_text(result) or f"{name} failed")
-    if result.structured_content is not None:
-        return result.structured_content
-    return {"text": _text(result)}
+    images = _images(result)
+    output = result.structured_content
+    if output is None:
+        output = {"text": _text(result)}
+    if images and isinstance(output, dict) and "images" not in output:
+        output = output | {"images": images}
+    return output

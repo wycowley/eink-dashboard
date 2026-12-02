@@ -13,13 +13,16 @@ from pydantic import Field, ValidationError
 
 from app.models import CodeToolConfig
 from app.models.common import Model
+from app.tools.images import data_url
 
 from .addresses import Resolver, resolve as resolve_name
-from .connect import TIMEOUT_SECONDS, Blocked, Failed, host_of, parse_url, read_text, send
+from .connect import TIMEOUT_SECONDS, Blocked, Failed, host_of, parse_url, read_bytes, read_text, send
 
 MAX_REQUESTS = 20
 MAX_PARALLEL = 4
 MAX_REQUEST_CHARS = 256_000
+MAX_IMAGE_BYTES = 10_000_000
+MAX_IMAGES = 3
 
 # Set by the HTTP client; `host` could also pick a different site on the same server.
 _RESERVED_HEADERS = {"host", "connection", "content-length", "transfer-encoding", "upgrade"}
@@ -61,6 +64,8 @@ class Fetcher:
         # What the code gets instead of each secret. Random, so text the code
         # fetched can't contain one and have the secret filled into it.
         self.markers = {name: f"SECRET_{random.token_hex(16)}" for name in secrets}
+        # Fetched images by the stand-in the code gets. Their bytes never enter the sandbox.
+        self.images: dict[str, str] = {}
         self._config = config
         self._secrets = secrets
         self._secret_hosts = secret_hosts
@@ -184,14 +189,34 @@ class Fetcher:
         return set()
 
     async def _response(self, response: httpx2.Response) -> dict[str, Any]:
-        text = await read_text(response)
+        mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
+        image = None
+        if mime.startswith("image/") and response.is_success:
+            if len(self.images) >= MAX_IMAGES:
+                raise Blocked(f"a run can fetch at most {MAX_IMAGES} images")
+            image = f"IMAGE_{random.token_hex(16)}"
+            self.images[image] = data_url(mime, await read_bytes(response, MAX_IMAGE_BYTES))
+            text = ""
+        else:
+            text = self.scrub(await read_text(response))
         return {
             "status": response.status_code,
             "headers": {
                 k.lower(): self.scrub(v) for k, v in response.headers.items() if k.lower() != "set-cookie"
             },
-            "text": self.scrub(text),
+            "text": text,
+            "image": image,
         }
+
+    def fill_images(self, value: Any) -> Any:
+        """`value` with each image stand-in replaced by its data URL."""
+        if isinstance(value, dict):
+            return {k: self.fill_images(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self.fill_images(v) for v in value]
+        if isinstance(value, str):
+            return self.images.get(value, value)
+        return value
 
     def _fill(self, value: Any, *, encode: bool = False) -> Any:
         """`value` with markers replaced by their secrets."""

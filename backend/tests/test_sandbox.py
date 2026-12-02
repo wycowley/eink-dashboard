@@ -499,3 +499,43 @@ def test_config_defaults_to_no_network_and_get_only():
     assert CodeToolConfig(source="x", hosts=["API.X.test "]).hosts == ["api.x.test"]
     with pytest.raises(ValidationError):
         CodeToolConfig(source="x", hosts=["*.x.test"])
+
+
+# --- images ----------------------------------------------------------------------
+
+
+async def test_images_come_back_as_data_urls_without_entering_the_sandbox(server):
+    picture = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4
+    server.reply = lambda request: httpx2.Response(200, content=picture, headers={"Content-Type": "image/png"})
+    result = await _run(
+        server,
+        "async def run(inputs, ctx):\n"
+        "    r = await ctx.fetch('https://api.x.test/p.png')\n"
+        "    return {'picture': r.image, 'text': r.text, 'size': len(r.image)}",
+    )
+    from app.tools.images import parse_data_url
+
+    assert parse_data_url(result.output["picture"]) == ("image/png", picture)
+    assert result.output["text"] == "" and result.output["size"] < 60
+
+
+async def test_other_responses_have_no_image(server):
+    result = await _run(server, "async def run(inputs, ctx):\n    return (await ctx.fetch('https://api.x.test/')).image")
+    assert result.output is None
+
+
+async def test_images_have_their_own_limits(server, monkeypatch):
+    from app.tools.sandbox import fetch
+
+    server.reply = lambda request: httpx2.Response(200, content=b"x" * 3_000_000, headers={"Content-Type": "image/jpeg"})
+    result = await _run(server, "async def run(inputs, ctx):\n    return (await ctx.fetch('https://api.x.test/')).image")
+    assert result.output.startswith("data:image/jpeg;base64,")
+
+    monkeypatch.setattr(fetch, "MAX_IMAGE_BYTES", 1_000_000)
+    with pytest.raises(SandboxError, match="larger than 1 MB"):
+        await _run(server, "async def run(inputs, ctx):\n    return (await ctx.fetch('https://api.x.test/')).image")
+
+    server.reply = lambda request: httpx2.Response(200, content=b"x", headers={"Content-Type": "image/gif"})
+    source = "async def run(inputs, ctx):\n    return [(await ctx.fetch('https://api.x.test/')).image for _ in range(4)]"
+    with pytest.raises(SandboxError, match="at most 3 images"):
+        await _run(server, source)

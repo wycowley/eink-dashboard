@@ -14,6 +14,7 @@ from app.models import RequestResult, UserRequest
 from app.models.common import Model
 from app.runtime.scheduler import Runner
 from app.services.journal import Journal
+from app.tools.images import hide_images
 
 from ..drafts import Drafts
 
@@ -24,7 +25,7 @@ MAX_OUTPUT_CHARS = 50_000
 
 def format_output(result: Any) -> str:
     """A tool result as the text the model sees."""
-    output = result if isinstance(result, str) else json.dumps(result, default=str)
+    output = result if isinstance(result, str) else json.dumps(hide_images(result), default=str)
     if len(output) > MAX_OUTPUT_CHARS:
         output = output[:MAX_OUTPUT_CHARS] + "\n[truncated]"
     return output

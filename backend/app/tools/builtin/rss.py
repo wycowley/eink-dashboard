@@ -11,12 +11,17 @@ from pydantic import AnyHttpUrl, Field
 
 from app.models.common import Model
 from app.tools.base import register
-from app.tools.sandbox.connect import Blocked, Failed, parse_url, send
+from app.tools.sandbox.connect import Blocked, Failed
 
+from .download import Unreadable, download
 from .text import plain
 
+
+class FeedUnreadable(Exception):
+    pass
+
+
 MAX_FEED_BYTES = 2_000_000
-MAX_REDIRECTS = 5
 _HEADERS = {
     "User-Agent": "eink-dashboard/0.1 (feed reader)",
     "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.8",
@@ -51,31 +56,11 @@ class RssOutput(Model):
     errors: list[FeedError] = Field(description="Feeds that couldn't be read. The rest still return items.")
 
 
-class FeedUnreadable(Exception):
-    pass
-
-
 async def _download(client: httpx2.AsyncClient, address: str) -> bytes:
-    url = parse_url(address)
-    for _ in range(MAX_REDIRECTS + 1):
-        # Each redirect is checked like the first address: it could lead anywhere.
-        resp = await send(client, "GET", url)
-        try:
-            if resp.is_redirect:
-                url = parse_url(str(url.join(resp.headers.get("location", ""))))
-                continue
-            if not resp.is_success:
-                raise FeedUnreadable(f"HTTP {resp.status_code}")
-            chunks, size = [], 0
-            async for chunk in resp.aiter_bytes():
-                size += len(chunk)
-                if size > MAX_FEED_BYTES:
-                    raise FeedUnreadable(f"feed is larger than {MAX_FEED_BYTES // 1_000_000} MB")
-                chunks.append(chunk)
-            return b"".join(chunks)
-        finally:
-            await resp.aclose()
-    raise FeedUnreadable("too many redirects")
+    try:
+        return await download(client, address, MAX_FEED_BYTES)
+    except Unreadable as exc:
+        raise FeedUnreadable(str(exc)) from None
 
 
 def _published(entry: Any) -> datetime | None:

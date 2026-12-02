@@ -47,7 +47,7 @@ async def test_tool_crud(db):
     updated = await tools.update(db, tool.id, data.model_copy(update={"description": "x"}))
     assert updated.description == "x"
     # Plus the seeded builtins.
-    assert [t.name for t in await tools.list_all(db)] == ["gmail_messages", "llm_transform", "rss_items", "todoist_tasks", "weather"]
+    assert [t.name for t in await tools.list_all(db)] == ["gmail_messages", "llm_transform", "panel_image", "rss_items", "todoist_tasks", "weather"]
     assert await tools.delete(db, tool.id)
     assert await tools.get(db, tool.id) is None
 
@@ -63,7 +63,7 @@ async def test_namespace_crud_and_tool_grouping(db):
     todoist, weather = await _namespace(db, "todoist"), await _namespace(db, "open_meteo")
     assert (await namespaces.get_by_name(db, "open_meteo")).id == weather.id
     assert [n.name for n in await namespaces.list_all(db)] == [
-        "gmail", "llm", "open_meteo", "rss", "todoist", "weather"
+        "gmail", "images", "llm", "open_meteo", "rss", "todoist", "weather"
     ]
 
     tool = await tools.create(
@@ -160,7 +160,7 @@ async def test_namespace_migration_parks_existing_tools(tmp_path):
 
 async def test_namespace_migration_skips_placeholder_when_no_tools(db):
     # Only the seeded builtin namespaces, no placeholder.
-    assert [n.name for n in await namespaces.list_all(db)] == ["gmail", "llm", "rss", "weather"]
+    assert [n.name for n in await namespaces.list_all(db)] == ["gmail", "images", "llm", "rss", "weather"]
 
 
 async def test_automation_crud_and_run_record(db):

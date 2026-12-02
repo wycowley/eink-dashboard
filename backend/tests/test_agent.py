@@ -192,6 +192,12 @@ async def test_read_state_tool(db):
     assert ok
     assert [(e["key"], e["value"]) for e in json.loads(output)] == [("weather.today", {"temp": 61})]
 
+    ok, output = await read_state.call(ToolContext(db=db, runner=None), "{}")
+
+    assert ok
+    assert sorted(e["key"] for e in json.loads(output)) == ["email.latest", "weather.today"]
+    assert all("value" not in e for e in json.loads(output))
+
 
 # --- user tools ----------------------------------------------------------------
 
@@ -224,9 +230,9 @@ async def weather(db, monkeypatch):
 async def test_user_tools_are_deferred_namespaces_with_tool_search(db):
     user_tools = await load_user_tools(db, timeout=5)
 
-    assert [s["type"] for s in user_tools.definitions] == ["namespace"] * 3 + ["tool_search"]
-    assert [s["name"] for s in user_tools.definitions[:3]] == ["gmail", "rss", "weather"]
-    namespace = user_tools.definitions[2]
+    assert [s["type"] for s in user_tools.definitions] == ["namespace"] * 4 + ["tool_search"]
+    assert [s["name"] for s in user_tools.definitions[:4]] == ["gmail", "images", "rss", "weather"]
+    namespace = user_tools.definitions[3]
     assert namespace["name"] == "weather" and namespace["description"]
     (function,) = namespace["tools"]
     assert function["name"] == "weather" and function["defer_loading"] is True
@@ -266,7 +272,7 @@ async def test_agent_calls_a_user_tool_with_its_secrets(db, weather):
         user_tools=await load_user_tools(db, timeout=5),
     )
 
-    assert [t["type"] for t in llm.calls[0]["tools"]] == ["function"] + ["namespace"] * 3 + ["tool_search"]
+    assert [t["type"] for t in llm.calls[0]["tools"]] == ["function"] + ["namespace"] * 4 + ["tool_search"]
     assert weather.calls == [({"location": "Provo"}, {"weather_api_key": "wx-secret"})]
     result = next(e for e in events if e["type"] == "tool_result")
     assert result["ok"] and json.loads(result["output"])["temperature"] == 61
@@ -844,7 +850,7 @@ async def test_agent_builds_runs_and_edits_an_automation(db, weather):
     assert (ran["status"], ran["output_key"]) == ("ok", "weather.today")
     assert json.loads(ran["value"])["location_name"] == "Provo"
     updated = json.loads(results[1]["output"])
-    assert (updated["enabled"], updated["inputs"]) == (False, {"location": "Provo"})
+    assert (updated["enabled"], updated["id"]) == (False, created["id"])
     [listed] = json.loads(results[2]["output"])
     assert (listed["name"], listed["last_run_status"]) == ("Weather", "ok")
 
