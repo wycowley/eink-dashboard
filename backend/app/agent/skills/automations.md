@@ -8,7 +8,11 @@ An automation is a trigger plus **one** tool call. Its result is always written 
 - `tool`: the name of one of the user's tools. Find it with tool search; never guess a name or its inputs. `llm_transform` and `panel_image` aren't in search: see below.
 - `inputs`: the tool's inputs. Any value, at any depth, can be `{"$state": "<key>"}` (a state value) or `{"$now": {...}}` (the time of the run, see Times).
 - `output_key`: where the result goes. Lowercase dotted names: `weather.today`, `email.summary`. One automation per key.
-- `schedule`: `{"kind": "interval", "every_seconds": 1800}` (minimum 60), `{"kind": "on_change", "keys": ["email.latest"]}` (a key gets a different value), or `{"kind": "manual"}`.
+- `schedule`:
+  - `{"kind": "interval", "every_seconds": 1800}` (minimum 60) — for simple polling ("every 5 minutes", "every hour").
+  - `{"kind": "cron", "expression": "0 7 * * 1-5"}` — standard 5-field cron (`minute hour day_of_month month day_of_week`, `0` or `7` is Sunday, `1-5` is Mon–Fri) in the display's local timezone. Use for specific times of day, specific days, or active hour windows (e.g. `0 7 * * *` daily at 7 AM, `*/15 7-9 * * 1-5` every 15 min on weekday mornings).
+  - `{"kind": "on_change", "keys": ["email.latest"]}` — when a key gets a different value.
+  - `{"kind": "manual"}` — only when run by hand.
 - `enabled`: false pauses it.
 
 The display refreshes at most once a minute. Pick the slowest interval that still feels current: weather 30 minutes, calendar 15, email 5.

@@ -1,4 +1,5 @@
 import { Automation, JsonSchema } from '../../../core/models';
+import { describeCron } from '../../../shared/format-cron';
 
 export const pretty = (v: unknown) => JSON.stringify(v, null, 2);
 
@@ -7,6 +8,7 @@ export const preview = (v: unknown) => (typeof v === 'string' ? v : JSON.stringi
 export function scheduleText(a: Automation): string {
   if (a.schedule.kind === 'manual') return 'manual';
   if (a.schedule.kind === 'on_change') return `when ${a.schedule.keys.join(', ')} changes`;
+  if (a.schedule.kind === 'cron') return describeCron(a.schedule.expression);
   const s = a.schedule.every_seconds;
   if (s % 3600 === 0) return `every ${s / 3600}h`;
   if (s % 60 === 0) return `every ${s / 60}m`;
@@ -16,6 +18,7 @@ export function scheduleText(a: Automation): string {
 export function nextRun(a: Automation, now: number): string {
   if (!a.enabled || a.status === 'blocked') return '—';
   if (a.schedule.kind === 'on_change') return 'on change';
+  if (a.schedule.kind === 'cron') return 'scheduled';
   if (a.schedule.kind !== 'interval') return '—';
   if (!a.last_run_at) return 'next tick';
   const due = new Date(a.last_run_at).getTime() + a.schedule.every_seconds * 1000;

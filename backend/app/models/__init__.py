@@ -3,6 +3,7 @@
 from .automation import (
     Automation,
     AutomationCreate,
+    CronSchedule,
     IntervalSchedule,
     ManualSchedule,
     OnChangeSchedule,
@@ -75,6 +76,7 @@ __all__ = [
     "DisplayScreen",
     "DisplayStatus",
     "CodeToolConfig",
+    "CronSchedule",
     "McpToolConfig",
     "IntervalSchedule",
     "ManualSchedule",

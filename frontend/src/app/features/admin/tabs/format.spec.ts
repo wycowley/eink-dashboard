@@ -23,6 +23,9 @@ describe('admin formatting', () => {
   it('describes schedules', () => {
     expect(scheduleText(base)).toBe('every 1m');
     expect(scheduleText({ ...base, schedule: { kind: 'interval', every_seconds: 7200 } })).toBe('every 2h');
+    expect(scheduleText({ ...base, schedule: { kind: 'cron', expression: '0 7 * * 1-5' } })).toBe(
+      'Weekdays at 7:00 AM',
+    );
     expect(scheduleText({ ...base, schedule: { kind: 'manual' } })).toBe('manual');
     expect(scheduleText({ ...base, schedule: { kind: 'on_change', keys: ['a', 'b'] } })).toBe(
       'when a, b changes',
@@ -37,6 +40,9 @@ describe('admin formatting', () => {
     expect(nextRun(ran, last + 61_000)).toBe('due now');
     expect(nextRun({ ...ran, enabled: false }, last)).toBe('—');
     expect(nextRun({ ...base, schedule: { kind: 'on_change', keys: ['a'] } }, last)).toBe('on change');
+    expect(nextRun({ ...base, schedule: { kind: 'cron', expression: '0 7 * * *' } }, last)).toBe(
+      'scheduled',
+    );
   });
 
   it('finds state references in inputs', () => {

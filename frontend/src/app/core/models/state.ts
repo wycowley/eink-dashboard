@@ -8,14 +8,38 @@ export interface StateEntry {
   updated_at: string;
 }
 
-/**
- * True when the state value at `key` (then `path`) compares to `value` with `op`. `within` and
- * `older_than` read it as a time and take a duration like "5m".
- */
-export interface StateCondition {
+export type StateConditionOp =
+  | 'exists'
+  | 'truthy'
+  | 'eq'
+  | 'ne'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'in'
+  | 'within'
+  | 'older_than';
+
+export interface LeafCondition {
   key: string;
   /** Dot-separated, into the value: "messages.0.date". */
   path?: string | null;
-  op: 'exists' | 'eq' | 'ne' | 'gt' | 'lt' | 'truthy' | 'within' | 'older_than';
+  op: StateConditionOp;
   value?: unknown;
 }
+
+export interface TimeBetweenCondition {
+  op: 'time_between';
+  value: [string, string];
+}
+
+/**
+ * A state check, a `time_between` window, or a compound (`all` / `any` / `not`) condition.
+ */
+export type StateCondition =
+  | LeafCondition
+  | TimeBetweenCondition
+  | { all: StateCondition[] }
+  | { any: StateCondition[] }
+  | { not: StateCondition };

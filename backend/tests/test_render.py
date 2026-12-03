@@ -228,3 +228,130 @@ def test_renders_one_widget_at_a_size(client):
     assert "width: 300px; height: 90px" in resp.text
     assert client.get(f"/render/widgets/{widget}?w=900").status_code == 422
     assert client.get("/render/widgets/nope").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "op, value, expected",
+    [
+        ("gte", 5, True),
+        ("gte", 6, False),
+        ("lte", 5, True),
+        ("lte", 4, False),
+        ("in", [1, 5, 9], True),
+        ("in", [1, 2], False),
+        ("gte", "text", False),
+    ],
+)
+def test_extended_leaf_conditions(op, value, expected):
+    assert holds(StateCondition(key="n", op=op, value=value), {"n": 5}) is expected
+
+
+def test_extended_leaf_conditions_missing_key():
+    for op, value in [("gte", 5), ("lte", 5), ("in", [5, None])]:
+        assert not holds(StateCondition(key="n", op=op, value=value), {})
+
+
+def test_time_between_daytime_and_overnight():
+    morning = StateCondition.model_validate({"op": "time_between", "value": ["07:00", "09:00"]})
+    night = StateCondition.model_validate({"op": "time_between", "value": ["22:00", "06:00"]})
+
+    # Uses time.hour / time.minute from state when present.
+    assert holds(morning, {"time.hour": 7, "time.minute": 0})
+    assert holds(morning, {"time.hour": 8, "time.minute": 59})
+    assert not holds(morning, {"time.hour": 9, "time.minute": 0})
+    assert not holds(morning, {"time.hour": 6, "time.minute": 59})
+
+    assert holds(night, {"time.hour": 22, "time.minute": 0})
+    assert holds(night, {"time.hour": 1, "time.minute": 30})
+    assert holds(night, {"time.hour": 5, "time.minute": 59})
+    assert not holds(night, {"time.hour": 6, "time.minute": 0})
+    assert not holds(night, {"time.hour": 14, "time.minute": 0})
+
+    # Falls back to `now` when time.* state isn't present.
+    assert holds(morning, {}, datetime(2026, 12, 2, 7, 30))
+    assert not holds(morning, {}, datetime(2026, 12, 2, 10, 0))
+
+
+def test_compound_conditions_and_roundtrip():
+    commute = StateCondition.model_validate(
+        {
+            "all": [
+                {"key": "time.weekday", "op": "in", "value": [0, 1, 2, 3, 4]},
+                {"op": "time_between", "value": ["07:00", "09:00"]},
+                {
+                    "any": [
+                        {"key": "weather.rain", "op": "truthy"},
+                        {"not": {"key": "vacation", "op": "truthy"}},
+                    ]
+                },
+            ]
+        }
+    )
+
+    state = {"time.weekday": 2, "time.hour": 8, "time.minute": 15, "vacation": False}
+    assert holds(commute, state)
+    assert not holds(commute, {**state, "time.weekday": 5})  # Saturday
+    assert not holds(commute, {**state, "time.hour": 9, "time.minute": 0})
+    assert not holds(commute, {**state, "vacation": True, "weather.rain": False})
+    assert holds(commute, {**state, "vacation": True, "weather.rain": True})
+
+    # Serialization keeps "not" (not "not_") and cleanly round-trips.
+    dumped = commute.model_dump(mode="json")
+    assert "not" in dumped["all"][2]["any"][1]
+    assert "not_" not in dumped["all"][2]["any"][1]
+    assert StateCondition.model_validate(dumped) == commute
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"key": "a", "all": [{"key": "b"}]},
+        {"key": "a", "op": "time_between", "value": ["07:00", "09:00"]},
+        {"all": []},
+        {"any": []},
+        {"all": [{"key": "a"}], "op": "eq"},
+        {"op": "time_between", "value": ["07:00"]},
+        {"op": "time_between", "value": ["25:00", "09:00"]},
+        {"op": "time_between", "value": ["07:00", "07:00"]},
+        {"key": "a", "op": "in", "value": "not-a-list"},
+    ],
+)
+def test_invalid_conditions_rejected(bad):
+    with pytest.raises(ValueError):
+        StateCondition.model_validate(bad)
+
+
+def test_condition_depth_limit():
+    cond: dict = {"key": "a"}
+    for _ in range(8):
+        cond = {"not": cond}
+    with pytest.raises(ValueError, match="depth"):
+        StateCondition.model_validate(cond)
+
+
+async def test_describe_screen_formats_compound_condition(db):
+    from app.db import screens
+    from app.display.summary import describe_screen
+    from app.models import ScreenCreate
+
+    screen = await screens.create(
+        db,
+        ScreenCreate.model_validate(
+            {
+                "name": "Commute",
+                "rules": {
+                    "when": {
+                        "all": [
+                            {"key": "time.weekday", "op": "in", "value": [0, 1, 2, 3, 4]},
+                            {"op": "time_between", "value": ["07:00", "09:00"]},
+                            {"not": {"key": "holiday", "op": "truthy"}},
+                        ]
+                    }
+                },
+            }
+        ),
+    )
+    summary = await describe_screen(db, screen)
+    assert "time.weekday in [0, 1, 2, 3, 4]" in summary
+    assert "time is between 07:00 and 09:00" in summary
+    assert "not (holiday is truthy)" in summary

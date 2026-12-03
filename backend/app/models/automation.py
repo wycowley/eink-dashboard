@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from .common import Model, Stored
+from .cron import parse_cron
 
 STATE_REF = "$state"
 TIME_REF = "$now"
@@ -18,6 +19,20 @@ _UNITS = {"m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
 class IntervalSchedule(Model):
     kind: Literal["interval"] = "interval"
     every_seconds: int = Field(ge=60)
+
+
+class CronSchedule(Model):
+    """Standard 5-field cron (`min hour dom month dow`), evaluated in local time."""
+
+    kind: Literal["cron"] = "cron"
+    expression: str = Field(min_length=1)
+
+    @field_validator("expression")
+    @classmethod
+    def _valid_cron(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        parse_cron(cleaned)
+        return cleaned
 
 
 class ManualSchedule(Model):
@@ -32,7 +47,8 @@ class OnChangeSchedule(Model):
 
 
 Schedule = Annotated[
-    IntervalSchedule | ManualSchedule | OnChangeSchedule, Field(discriminator="kind")
+    IntervalSchedule | CronSchedule | ManualSchedule | OnChangeSchedule,
+    Field(discriminator="kind"),
 ]
 
 

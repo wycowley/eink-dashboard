@@ -1,6 +1,7 @@
 /** Mirrors backend/app/models/automation.py. */
 export type Schedule =
   | { kind: 'interval'; every_seconds: number }
+  | { kind: 'cron'; expression: string }
   | { kind: 'manual' }
   | { kind: 'on_change'; keys: string[] };
 

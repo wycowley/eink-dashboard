@@ -7,25 +7,13 @@ import {
   transferArrayItem,
 } from '@angular/cdk/drag-drop';
 import { StateCondition } from '../../../core/models';
+import { describeCondition } from '../../../shared/format-condition';
 import { ScreenPreview } from '../../../shared/screen-preview/screen-preview';
 import { DisplayStore } from '../display-store';
 import { ScreensStore } from './screens-store';
 
-const OP_TEXT: Record<StateCondition['op'], string> = {
-  exists: 'has a value',
-  truthy: 'is on',
-  eq: 'is',
-  ne: 'is not',
-  gt: 'is above',
-  lt: 'is below',
-  within: 'is within the last',
-  older_than: 'is older than',
-};
-
 function triggerText(when: StateCondition): string {
-  const value = when.op === 'exists' || when.op === 'truthy' ? '' : ` ${String(when.value)}`;
-  const target = when.path ? `${when.key}.${when.path}` : when.key;
-  return `Takes over when ${target} ${OP_TEXT[when.op]}${value}`;
+  return `Takes over when ${describeCondition(when)}`;
 }
 
 /**

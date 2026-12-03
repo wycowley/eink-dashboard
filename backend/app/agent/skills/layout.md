@@ -64,14 +64,17 @@ A full-screen picture may skip the card: a placement at `0, 0, 800, 480` with ju
 ## Placing
 
 - `x`, `y`, `w`, `h` are pixels from the top-left, inside 800×480, in multiples of 20. Widgets shouldn't overlap (`z` only matters if they do on purpose).
-- `when` shows a placement only while a state condition holds, e.g. `{"key": "weather.rain", "op": "truthy"}`. Ops: `exists`, `truthy`, `eq`, `ne`, `gt`, `lt`, `within`, `older_than`. A hidden placement leaves its space empty. `path` reaches into the value (dot-separated, numbers index lists): `{"key": "gmail.inbox", "path": "messages.0.unread", "op": "truthy"}`.
+- `when` shows a placement only while a condition holds, e.g. `{"key": "weather.rain", "op": "truthy"}`. A hidden placement leaves its space empty.
+  - State ops: `exists`, `truthy`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in` (takes a list, e.g. `{"key": "time.weekday", "op": "in", "value": [0, 1, 2, 3, 4]}` where `0` = Monday), `within`, `older_than`. `path` reaches into the value (dot-separated, numbers index lists): `{"key": "gmail.inbox", "path": "messages.0.unread", "op": "truthy"}`.
+  - Time window: `{"op": "time_between", "value": ["07:00", "09:00"]}` (24-hour local time, supports overnight ranges like `["22:00", "06:00"]`).
+  - Compound logic: `{"all": [...]}`, `{"any": [...]}`, `{"not": {...}}`. Example for weekday mornings: `{"all": [{"key": "time.weekday", "op": "in", "value": [0, 1, 2, 3, 4]}, {"op": "time_between", "value": ["07:00", "09:00"]}]}`.
 - `within` / `older_than` read the value as a time (ISO 8601 or unix seconds) and take a duration (`5m`, `2h`, `1d`, `1w`) back from now, e.g. an email in the last 5 minutes: `{"key": "gmail.inbox", "path": "messages.0.date", "op": "within", "value": "5m"}`. Rechecked every minute, but the value only changes when its automation runs, so poll often enough.
 
 ## Screens
 
 - The highest-`priority` screen is home: what the display shows normally.
 - Other screens are usually one purpose each (calendar, email summary), flipped through with the knob or web app, highest priority first.
-- `rules.when` (a state condition) makes a screen take over while it holds, e.g. a "leave now" screen. Most screens have none. If several are triggered, the highest priority wins.
+- `rules.when` (any condition above: state check, `time_between`, or `all`/`any`/`not`) makes a screen take over while it holds, e.g. a "leave now" screen or a weekday-morning commute screen. Most screens have none. If several are triggered, the highest priority wins.
 
 ## How to work
 

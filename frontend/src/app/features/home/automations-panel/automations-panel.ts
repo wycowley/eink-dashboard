@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Automation } from '../../../core/models';
 import { Clock } from '../../../shared/clock';
+import { describeCron } from '../../../shared/format-cron';
 import { humanize, since } from '../../../shared/relative-time';
 import { AutomationsStore } from './automations-store';
 
@@ -17,6 +18,8 @@ function scheduleText(a: Automation): string {
   switch (a.schedule.kind) {
     case 'interval':
       return every(a.schedule.every_seconds);
+    case 'cron':
+      return describeCron(a.schedule.expression);
     case 'on_change':
       return `When ${a.schedule.keys.join(' or ')} changes`;
     default:

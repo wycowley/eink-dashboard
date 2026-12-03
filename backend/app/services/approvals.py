@@ -24,7 +24,8 @@ from app.models import (
     ToolTest,
 )
 from app.models.approval import call_fingerprint
-from app.models.automation import IntervalSchedule, OnChangeSchedule, Schedule
+from app.models.automation import CronSchedule, IntervalSchedule, OnChangeSchedule, Schedule
+from app.models.cron import describe_cron
 from app.models.tool import has_hidden_characters
 from app.runtime import flows
 from app.runtime.executor import uses_defaults
@@ -210,6 +211,8 @@ def _when(schedule: Schedule) -> str:
                 count = seconds // size
                 return f"Every {unit}" if count == 1 else f"Every {count} {unit}s"
         return f"Every {seconds} seconds"
+    if isinstance(schedule, CronSchedule):
+        return describe_cron(schedule.expression)
     if isinstance(schedule, OnChangeSchedule):
         return f"When {' or '.join(_plain(k) for k in schedule.keys)} changes"
     return "Only when run by hand"

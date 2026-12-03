@@ -9,7 +9,8 @@ from datetime import UTC, datetime
 from app.db import automations
 from app.db.database import Database
 from app.models import Automation
-from app.models.automation import IntervalSchedule
+from app.models.automation import CronSchedule, IntervalSchedule
+from app.models.cron import parse_cron
 
 from .clock import write_time
 from .executor import DEFAULT_TIMEOUT_SECONDS, RunResult, run_automation
@@ -19,9 +20,27 @@ log = logging.getLogger(__name__)
 
 
 def is_due(automation: Automation, now: datetime) -> bool:
+    """Whether `automation` should run at `now`.
+
+    `CronSchedule` is evaluated in local time (`now.astimezone()` when `now` is tz-aware)
+    and fires at most once per matching minute slot.
+    """
     if not automation.enabled or automation.status == "blocked":
         return False
     schedule = automation.schedule
+    if isinstance(schedule, CronSchedule):
+        local = now.astimezone() if now.tzinfo else now
+        slot = local.replace(second=0, microsecond=0)
+        if not parse_cron(schedule.expression).matches(slot):
+            return False
+        if automation.last_run_at is None:
+            return True
+        last = (
+            automation.last_run_at.astimezone(slot.tzinfo)
+            if slot.tzinfo
+            else automation.last_run_at.replace(tzinfo=None)
+        )
+        return last < slot
     if not isinstance(schedule, IntervalSchedule):
         return False
     if automation.last_run_at is None:

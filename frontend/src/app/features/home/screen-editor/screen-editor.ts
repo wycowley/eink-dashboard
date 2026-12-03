@@ -8,6 +8,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Placement, PlacementUpdate, StateCondition } from '../../../core/models';
+import { describeCondition } from '../../../shared/format-condition';
 import { WidgetFrame } from '../../../shared/widget-frame/widget-frame';
 import { DisplayStore } from '../display-store';
 import { Box, GRID, LayoutStore, PANEL_H, PANEL_W, clampBox, snap } from './layout-store';
@@ -26,21 +27,8 @@ interface Drag {
   start: Box;
 }
 
-const OP_TEXT: Record<StateCondition['op'], string> = {
-  exists: 'has a value',
-  truthy: 'is on',
-  eq: 'is',
-  ne: 'is not',
-  gt: 'is above',
-  lt: 'is below',
-  within: 'is within the last',
-  older_than: 'is older than',
-};
-
 function conditionText(when: StateCondition): string {
-  const value = when.op === 'exists' || when.op === 'truthy' ? '' : ` ${String(when.value)}`;
-  const target = when.path ? `${when.key}.${when.path}` : when.key;
-  return `Only shown when ${target} ${OP_TEXT[when.op]}${value}`;
+  return `Only shown when ${describeCondition(when)}`;
 }
 
 /** Moves the edges `grip` holds by (dx, dy) panel pixels, keeping the box on the panel. */

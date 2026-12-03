@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.models import StateCondition
-from app.models.state import parse_duration
+from app.models.state import parse_duration, parse_hhmm
 
 _MISSING = object()
 
@@ -36,10 +36,40 @@ def _as_time(value: Any) -> datetime | None:
     return None
 
 
+def _current_minutes(state: dict[str, Any], now: datetime | None) -> int:
+    hour, minute = state.get("time.hour"), state.get("time.minute")
+    if (
+        isinstance(hour, int)
+        and not isinstance(hour, bool)
+        and isinstance(minute, int)
+        and not isinstance(minute, bool)
+        and 0 <= hour <= 23
+        and 0 <= minute <= 59
+    ):
+        return hour * 60 + minute
+    local = now.astimezone() if (now and now.tzinfo) else (now or datetime.now().astimezone())
+    return local.hour * 60 + local.minute
+
+
 def holds(condition: StateCondition | None, state: dict[str, Any], now: datetime | None = None) -> bool:
     """No condition always holds. A missing key or path only satisfies `ne`."""
     if condition is None:
         return True
+    if condition.all is not None:
+        return all(holds(c, state, now) for c in condition.all)
+    if condition.any is not None:
+        return any(holds(c, state, now) for c in condition.any)
+    if condition.not_ is not None:
+        return not holds(condition.not_, state, now)
+    if condition.op == "time_between":
+        start = parse_hhmm(condition.value[0])
+        end = parse_hhmm(condition.value[1])
+        if start is None or end is None:
+            return False
+        current = _current_minutes(state, now)
+        return start <= current < end if start < end else (current >= start or current < end)
+
+    assert condition.key is not None
     found = _lookup(state, condition.key, condition.path)
     exists = found is not _MISSING
     value = found if exists else None
@@ -52,6 +82,8 @@ def holds(condition: StateCondition | None, state: dict[str, Any], now: datetime
             return exists and value == condition.value
         case "ne":
             return not exists or value != condition.value
+        case "in":
+            return exists and isinstance(condition.value, list) and value in condition.value
         case "within" | "older_than":
             at = _as_time(value)
             if at is None:
@@ -59,7 +91,18 @@ def holds(condition: StateCondition | None, state: dict[str, Any], now: datetime
             age = (now or datetime.now(UTC)) - at
             limit = parse_duration(condition.value)
             return age <= limit if condition.op == "within" else age > limit
+    if not exists:
+        return False
     try:
-        return value > condition.value if condition.op == "gt" else value < condition.value
+        match condition.op:
+            case "gt":
+                return value > condition.value
+            case "gte":
+                return value >= condition.value
+            case "lt":
+                return value < condition.value
+            case "lte":
+                return value <= condition.value
     except TypeError:
         return False
+    return False

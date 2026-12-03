@@ -12,6 +12,14 @@ MAX_TEXT_CHARS = 200
 
 
 def _condition(condition: StateCondition) -> str:
+    if condition.all is not None:
+        return "(" + " and ".join(_condition(c) for c in condition.all) + ")"
+    if condition.any is not None:
+        return "(" + " or ".join(_condition(c) for c in condition.any) + ")"
+    if condition.not_ is not None:
+        return f"not ({_condition(condition.not_)})"
+    if condition.op == "time_between":
+        return f"time is between {condition.value[0]} and {condition.value[1]}"
     target = f"{condition.key}.{condition.path}" if condition.path else condition.key
     if condition.op in ("exists", "truthy"):
         return f"{target} {'exists' if condition.op == 'exists' else 'is truthy'}"
