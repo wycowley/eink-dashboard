@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     scheduler_enabled: bool = True
     scheduler_tick_seconds: float = 5.0
     automation_timeout_seconds: float = 60.0
+    # How long the run log keeps each automation run.
+    run_log_days: int = 7
 
     llm_provider: str = "openai"
     llm_model: str = "gpt-6-luna"

@@ -1,0 +1,283 @@
+.hero {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 32px;
+}
+@media (max-width: 640px) {
+  .hero {
+    grid-template-columns: 1fr 1fr;
+  }
+  .hero .main {
+    grid-column: 1 / -1;
+  }
+}
+.stat {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.value {
+  font-family: var(--font-title);
+  font-size: 48px;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.value.small {
+  font-size: 32px;
+}
+.sub {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+.s-agent {
+  background: var(--s-agent);
+}
+.s-automation {
+  background: var(--s-automation);
+}
+.s-other {
+  background: var(--s-other);
+}
+
+.split {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+.seg {
+  flex-basis: 0;
+  min-width: 3px;
+}
+.legend,
+.key,
+.ranks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.legend li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.legend .swatch {
+  margin-top: 5px;
+}
+.who,
+.nums {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+}
+.who {
+  flex: 1;
+}
+.nums {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.who span,
+.nums span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.key {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.key li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart {
+  margin-top: 20px;
+  padding-left: 56px;
+}
+.plot {
+  position: relative;
+  height: 200px;
+}
+.grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--line);
+}
+.grid span {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: -8px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cols {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 2px;
+}
+.cols.dense {
+  gap: 1px;
+}
+.col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  cursor: default;
+  transition: opacity 120ms ease;
+}
+.col.dim {
+  opacity: 0.4;
+}
+.bar {
+  display: block;
+  min-height: 2px;
+}
+.bar:last-child {
+  border-radius: 4px 4px 0 0;
+}
+.tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(12px);
+  z-index: 2;
+  pointer-events: none;
+  min-width: 180px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    var(--shadow-float),
+    0 0 0 1px var(--line);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tip.flip {
+  transform: translateX(calc(-100% - 12px));
+}
+.tip .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.tip b {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tip .total {
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.axis {
+  position: relative;
+  height: 24px;
+}
+.axis span {
+  position: absolute;
+  top: 8px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ranks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr) auto;
+  grid-template-areas: 'name track amt' 'name track runs';
+  align-items: center;
+  column-gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.name {
+  grid-area: name;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name.deleted {
+  color: var(--muted);
+  font-style: italic;
+}
+.track {
+  grid-area: track;
+  height: 8px;
+}
+.fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  background: var(--s-automation);
+}
+.amt {
+  grid-area: amt;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.runs {
+  grid-area: runs;
+  text-align: right;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.measure {
+  align-self: flex-start;
+}
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.card-head h3 {
+  margin: 0;
+}

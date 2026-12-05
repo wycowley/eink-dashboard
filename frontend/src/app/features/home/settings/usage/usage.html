@@ -1,0 +1,186 @@
+<div class="head">
+  <div>
+    <h2>Usage &amp; cost</h2>
+    <p class="lede">What the AI has cost you, from chatting with the agent and from automations.</p>
+  </div>
+  <div class="segmented" role="group" aria-label="Time range">
+    @for (r of ranges; track r.days) {
+      <button
+        type="button"
+        [class.on]="store.days() === r.days"
+        [attr.aria-pressed]="store.days() === r.days"
+        (click)="setDays(r.days)"
+      >
+        {{ r.label }}
+      </button>
+    }
+  </div>
+</div>
+
+@if (store.error(); as error) {
+  <p class="note">{{ error }}</p>
+} @else if (vm(); as vm) {
+  <div class="hero">
+    <div class="stat main">
+      <span class="label">Spent in the last {{ store.days() }} days</span>
+      <span class="value">{{ vm.cost }}</span>
+      <span class="sub">about {{ vm.perDay }} a day</span>
+    </div>
+    <div class="stat">
+      <span class="label">Tokens</span>
+      <span class="value small">{{ vm.tokens }}</span>
+      <span class="sub">{{ vm.cached }}% of input was cached</span>
+    </div>
+    <div class="stat">
+      <span class="label">Model calls</span>
+      <span class="value small">{{ vm.calls }}</span>
+    </div>
+  </div>
+
+  @if (vm.empty) {
+    <p class="note">
+      No model calls in this range yet. Usage shows up here once you talk to the agent or an
+      automation runs an LLM step.
+    </p>
+  } @else {
+    <button
+      type="button"
+      class="text-button"
+      [class.open]="details()"
+      [attr.aria-expanded]="details()"
+      aria-controls="usage-details"
+      (click)="details.set(!details())"
+    >
+      {{ details() ? 'Hide details' : 'See details' }}
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+    </button>
+  }
+
+  @if (details() && !vm.empty) {
+    <div id="usage-details" class="details">
+      <div class="segmented measure" role="group" aria-label="Measure">
+        <button
+          type="button"
+          [class.on]="metric() === 'cost'"
+          [attr.aria-pressed]="metric() === 'cost'"
+          (click)="metric.set('cost')"
+        >
+          Cost
+        </button>
+        <button
+          type="button"
+          [class.on]="metric() === 'tokens'"
+          [attr.aria-pressed]="metric() === 'tokens'"
+          (click)="metric.set('tokens')"
+        >
+          Tokens
+        </button>
+      </div>
+
+      <section class="card">
+        <h3>Where it goes</h3>
+        <div class="split" role="img" [attr.aria-label]="vm.metricLabel + ' by source'">
+          @for (s of vm.series; track s.key) {
+            @if (s.share > 0) {
+              <span [class]="'seg s-' + s.key" [style.flex-grow]="s.share"></span>
+            }
+          }
+        </div>
+        <ul class="legend">
+          @for (s of vm.series; track s.key) {
+            <li>
+              <span [class]="'swatch s-' + s.key"></span>
+              <div class="who">
+                <strong>{{ s.label }}</strong>
+                <span>{{ s.blurb }}</span>
+              </div>
+              <div class="nums">
+                <strong>{{ s.value }}</strong>
+                <span>{{ s.percent }} · {{ s.detail }}</span>
+              </div>
+            </li>
+          }
+        </ul>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h3>{{ vm.metricLabel }} per day</h3>
+          <ul class="key">
+            @for (s of vm.series; track s.key) {
+              <li><span [class]="'swatch s-' + s.key"></span>{{ s.label }}</li>
+            }
+          </ul>
+        </div>
+        <div class="chart">
+          <div class="plot" (mouseleave)="hovered.set(null)">
+            @for (t of vm.ticks; track t.bottom) {
+              <div class="grid" [style.bottom.%]="t.bottom">
+                <span>{{ t.label }}</span>
+              </div>
+            }
+            <div class="cols" [class.dense]="vm.dense">
+              @for (c of vm.columns; track c.day; let i = $index) {
+                <div
+                  class="col"
+                  [class.dim]="hovered() !== null && hovered() !== i"
+                  (mouseenter)="hovered.set(i)"
+                  [attr.aria-label]="c.label + ': ' + c.total"
+                >
+                  @for (p of c.parts; track p.key) {
+                    @if (p.height > 0) {
+                      <span [class]="'bar s-' + p.key" [style.height.%]="p.height"></span>
+                    }
+                  }
+                </div>
+              }
+            </div>
+            @if (tooltip(); as tip) {
+              <div class="tip" [class.flip]="tip.flip" [style.left.%]="tip.left">
+                <strong>{{ tip.label }}</strong>
+                @for (p of tip.parts; track p.key) {
+                  <div class="row">
+                    <span [class]="'swatch s-' + p.key"></span>{{ p.label }}<b>{{ p.value }}</b>
+                  </div>
+                }
+                <div class="row total">
+                  Total<b>{{ tip.total }}</b>
+                </div>
+              </div>
+            }
+          </div>
+          <div class="axis">
+            @for (a of vm.axis; track a.label) {
+              <span [style.left.%]="a.left">{{ a.label }}</span>
+            }
+          </div>
+        </div>
+      </section>
+
+      @if (vm.automations.length) {
+        <section class="card">
+          <h3>Automations by {{ vm.metricWord }}</h3>
+          <ul class="ranks">
+            @for (a of vm.automations; track a.id) {
+              <li>
+                <span class="name" [class.deleted]="a.deleted">{{ a.name }}</span>
+                <span class="track"><span class="fill" [style.width.%]="a.width"></span></span>
+                <span class="amt">{{ a.value }}</span>
+                <span class="runs">{{ a.detail }}</span>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+
+      @if (vm.unpriced) {
+        <p class="note">
+          {{ vm.unpriced }} calls used a model with no price set, so they count toward tokens but
+          not cost.
+        </p>
+      }
+    </div>
+  }
+} @else {
+  <p class="note">Loading…</p>
+}

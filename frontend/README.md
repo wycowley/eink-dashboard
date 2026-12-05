@@ -39,6 +39,7 @@ src/
         widgets-panel/   the widget catalog; drag a widget onto the preview or the editor
         screen-editor/   the layout editor in the stage + layout-store.ts (catalog and the screen being edited), provided by Home
         agent-panel/     the streamed conversation + agent-store.ts, provided by Home since the prompt is always there
+        settings/        full-screen page behind the profile button: quiet hours, usage & cost, activity (run log); one folder + store per section, section.css shared
       admin/
         admin.ts         page shell (header, tabs, console)
         admin-theme.css  admin's own palette + primitives (tables, buttons, badges, inputs), scoped to app-admin

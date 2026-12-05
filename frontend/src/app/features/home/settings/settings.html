@@ -1,0 +1,12 @@
+<header class="top">
+  <h1>Settings</h1>
+  <button type="button" class="close" aria-label="Close settings" (click)="closed.emit()">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+  </button>
+</header>
+
+<div class="body">
+  <app-quiet-hours />
+  <app-usage />
+  <app-run-log />
+</div>

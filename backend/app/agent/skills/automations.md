@@ -39,7 +39,19 @@ Next 7 days: `"timeMin": {"$now": {}}`, `"timeMax": {"$now": {"offset": "7d"}}`.
 
 ## llm_transform
 
-Runs an LLM over data and returns `{"text": "..."}`. Inputs (don't call `get_tool`): `{"prompt": str, "data": any | {"$state": key}, "max_chars"?: int >= 1}`. Trigger `on_change` (only use cron/interval if explicitly asked), set `max_chars` to fit, and skip it when the data already has what you need.
+Runs an LLM over data and returns `{"text": "..."}`. Inputs (don't call `get_tool`): `{"prompt": str, "data": any | {"$state": key}, "max_chars"?: int >= 1, "fields"?: {...}}`. Trigger `on_change` (only use cron/interval if explicitly asked), set `max_chars` to fit, and skip it when the data already has what you need.
+
+### Judging with fields
+
+For "only show it if it matters" (breaking news, urgent email), let `llm_transform` decide. `fields` returns named fields instead of `text`, always all of them: `{"type": "boolean" | "string" | "number" | "integer", "description"?, "enum"?}`. `max_chars` then limits each text field.
+
+```
+breaking news on_change [news.latest]    → news.breaking
+              tool llm_transform, inputs {"prompt": "Is the newest story breaking news: major, sudden, important to most people?", "data": {"$state": "news.latest"},
+                "fields": {"breaking": {"type": "boolean"}, "headline": {"type": "string", "description": "Empty if not breaking."}}}
+```
+
+Show it with a placement `when` `{"key": "news.breaking", "path": "breaking", "op": "truthy"}` (or a screen `rules.when`). State the bar for "yes" in the prompt and keep the verdict a boolean or short `enum`.
 
 ## Pictures
 

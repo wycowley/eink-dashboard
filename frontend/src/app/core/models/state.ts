@@ -9,17 +9,7 @@ export interface StateEntry {
 }
 
 export type StateConditionOp =
-  | 'exists'
-  | 'truthy'
-  | 'eq'
-  | 'ne'
-  | 'gt'
-  | 'gte'
-  | 'lt'
-  | 'lte'
-  | 'in'
-  | 'within'
-  | 'older_than';
+  'exists' | 'truthy' | 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'within' | 'older_than';
 
 export interface LeafCondition {
   key: string;

@@ -36,18 +36,20 @@ async def record(
     thread_id: str | None = None,
     turn_id: str | None = None,
     automation_id: str | None = None,
+    run_id: str | None = None,
     error: str | None = None,
 ) -> None:
     await db.execute(
-        "INSERT INTO llm_calls (at, source, thread_id, turn_id, automation_id, model, "
+        "INSERT INTO llm_calls (at, source, thread_id, turn_id, automation_id, run_id, model, "
         "input_tokens, cached_input_tokens, output_tokens, reasoning_tokens, duration_ms, "
-        "cost_usd, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "cost_usd, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             now(),
             source,
             thread_id,
             turn_id,
             automation_id,
+            run_id,
             model,
             input_tokens,
             cached_input_tokens,

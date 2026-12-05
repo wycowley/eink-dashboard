@@ -7,6 +7,23 @@
     (closed)="setSection(null)"
   />
 }
+@if (display.status()) {
+  <button
+    type="button"
+    class="profile"
+    animate.enter="rise-in"
+    aria-label="Settings"
+    title="Settings"
+    (click)="settingsOpen.set(true)"
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20a7.5 7.5 0 0 1 15 0" />
+    </svg>
+  </button>
+}
+@if (settingsOpen()) {
+  <app-settings (closed)="settingsOpen.set(false)" />
+}
 @if (section() === 'screens') {
   <app-screens-panel
     class="panel"

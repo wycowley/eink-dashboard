@@ -18,6 +18,7 @@ import { NavSection, Navbar } from './navbar/navbar';
 import { LayoutStore, PANEL_W, clampBox, snap } from './screen-editor/layout-store';
 import { ScreenEditor } from './screen-editor/screen-editor';
 import { ScreensPanel } from './screens-panel/screens-panel';
+import { Settings } from './settings/settings';
 import { StatePanel } from './state-panel/state-panel';
 import { ToolsPanel } from './tools-panel/tools-panel';
 import { WidgetsPanel } from './widgets-panel/widgets-panel';
@@ -53,6 +54,7 @@ function saveWidth(width: number | null): void {
     AgentPanel,
     ConnectionsPanel,
     ScreenEditor,
+    Settings,
   ],
   providers: [DisplayStore, AgentStore, LayoutStore],
   host: {
@@ -75,6 +77,7 @@ export class Home {
   private readonly injector = inject(Injector);
 
   protected readonly section = signal<NavSection | null>(null);
+  protected readonly settingsOpen = signal(false);
   /** A catalog widget is over the preview. */
   protected readonly dropping = signal(false);
 

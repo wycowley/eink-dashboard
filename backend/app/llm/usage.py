@@ -31,6 +31,7 @@ class Caller:
     thread_id: str | None = None
     turn_id: str | None = None
     automation_id: str | None = None
+    run_id: str | None = None
 
 
 class Price(Protocol):
@@ -74,6 +75,7 @@ async def report(model: str, usage: Usage, duration_ms: int, error: str | None =
             thread_id=caller.thread_id,
             turn_id=caller.turn_id,
             automation_id=caller.automation_id,
+            run_id=caller.run_id,
             model=model,
             input_tokens=usage.input_tokens,
             cached_input_tokens=usage.cached_input_tokens,

@@ -43,10 +43,15 @@ from .user_request import (
     SignInRequest,
     UserRequest,
 )
+from .run import AutomationRun, RunTrigger
+from .settings import QuietHours, QuietHoursStatus
 from .usage import AutomationUsage, DayUsage, UsageSummary, UsageTotals
 from .widget import Widget, WidgetCreate
 
 __all__ = [
+    "QuietHours",
+    "QuietHoursStatus",
+    "RunTrigger",
     "Approval",
     "AutomationReview",
     "AutomationSnapshot",
@@ -64,6 +69,7 @@ __all__ = [
     "UserRequest",
     "Automation",
     "AutomationCreate",
+    "AutomationRun",
     "AutomationUsage",
     "BuiltinToolConfig",
     "Change",

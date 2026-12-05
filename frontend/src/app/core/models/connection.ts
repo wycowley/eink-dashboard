@@ -22,7 +22,8 @@ export interface Connection extends Required<ConnectionCreate> {
   updated_at: string;
 }
 
-export type SignInStatus = 'none' | 'signing_in' | 'connected' | 'declined' | 'timed_out' | 'failed';
+export type SignInStatus =
+  'none' | 'signing_in' | 'connected' | 'declined' | 'timed_out' | 'failed';
 
 /** A reconnect of an OAuth or MCP connection. `url` is the provider's page to open. */
 export interface SignIn {

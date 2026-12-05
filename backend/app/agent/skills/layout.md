@@ -15,6 +15,7 @@ Template rules:
 - CSS goes in a `<style>` block; it only affects this widget.
 - The outer element fills its box (`height: 100%`). Content that doesn't fit is cut off.
 - Missing state renders as nothing: guard with `{% if w %} ... {% else %}No data yet{% endif %}`.
+- Never leave a card blank: keep the label and say what's missing, both when there's no state and when it's empty (`{% if w and w.messages %}` … `{% else %}No new email{% endif %}`). To hide the box instead, give the placement a `when`.
 - Round numbers: `{{ w.temperature | round | int }}`.
 - Icons: simple inline SVG, strokes at least 3 on a 64-unit viewBox.
 

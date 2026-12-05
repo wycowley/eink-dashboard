@@ -119,7 +119,16 @@ async def test_namespace_migration_parks_existing_tools(tmp_path):
     async with db.transaction() as conn:
         await conn.execute("DROP TABLE tools")
         await conn.execute("DROP TABLE namespaces")
-        for table in ("agent_changes", "thread_items", "turns", "threads", "llm_calls", "approvals"):
+        for table in (
+            "agent_changes",
+            "thread_items",
+            "turns",
+            "threads",
+            "llm_calls",
+            "approvals",
+            "settings",
+            "automation_runs",
+        ):
             await conn.execute(f"DROP TABLE {table}")
         await conn.execute("ALTER TABLE state DROP COLUMN origins")
         schema_1 =_migrations()[0][1].read_text()

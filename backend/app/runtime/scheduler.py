@@ -6,11 +6,13 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-from app.db import automations
+from app.db import automations, runs
+from app.db import settings as settings_repo
 from app.db.database import Database
 from app.models import Automation
 from app.models.automation import CronSchedule, IntervalSchedule
 from app.models.cron import parse_cron
+from app.models.run import RunTrigger
 
 from .clock import write_time
 from .executor import DEFAULT_TIMEOUT_SECONDS, RunResult, run_automation
@@ -19,11 +21,12 @@ from .triggers import watches
 log = logging.getLogger(__name__)
 
 
-def is_due(automation: Automation, now: datetime) -> bool:
+def is_due(automation: Automation, now: datetime, *, quiet: bool = False) -> bool:
     """Whether `automation` should run at `now`.
 
     `CronSchedule` is evaluated in local time (`now.astimezone()` when `now` is tz-aware)
-    and fires at most once per matching minute slot.
+    and fires at most once per matching minute slot. During quiet hours interval
+    automations wait; they catch up once it ends.
     """
     if not automation.enabled or automation.status == "blocked":
         return False
@@ -41,7 +44,7 @@ def is_due(automation: Automation, now: datetime) -> bool:
             else automation.last_run_at.replace(tzinfo=None)
         )
         return last < slot
-    if not isinstance(schedule, IntervalSchedule):
+    if not isinstance(schedule, IntervalSchedule) or quiet:
         return False
     if automation.last_run_at is None:
         return True
@@ -56,9 +59,12 @@ def can_trigger(automation: Automation) -> bool:
 class Runner:
     """One run at a time per automation. Shared with the API."""
 
-    def __init__(self, db: Database, *, timeout: float = DEFAULT_TIMEOUT_SECONDS):
+    def __init__(
+        self, db: Database, *, timeout: float = DEFAULT_TIMEOUT_SECONDS, keep_runs_days: int = 7
+    ):
         self.db = db
         self.timeout = timeout
+        self.keep_runs_days = keep_runs_days
         self._locks: dict[str, asyncio.Lock] = {}
         # Triggered runs waiting for the lock; repeat triggers fold into them.
         self._queued: set[str] = set()
@@ -74,9 +80,11 @@ class Runner:
         async with self._locks.setdefault(automation_id, asyncio.Lock()):
             yield
 
-    async def run(self, automation: Automation) -> RunResult:
+    async def run(self, automation: Automation, triggered_by: RunTrigger = "manual") -> RunResult:
         async with self._locks.setdefault(automation.id, asyncio.Lock()):
-            result = await run_automation(self.db, automation, timeout=self.timeout)
+            result = await run_automation(
+                self.db, automation, timeout=self.timeout, triggered_by=triggered_by
+            )
         if result.changed:
             await self.notify_changed([automation.output_key])
         return result
@@ -106,7 +114,9 @@ class Runner:
                 automation = await automations.get(self.db, automation_id)
                 if automation is None or not can_trigger(automation):
                     return
-                result = await run_automation(self.db, automation, timeout=self.timeout)
+                result = await run_automation(
+                    self.db, automation, timeout=self.timeout, triggered_by="on_change"
+                )
             if result.changed:
                 await self.notify_changed([automation.output_key])
         except asyncio.CancelledError:
@@ -129,12 +139,16 @@ class Runner:
     async def tick(self, now: datetime | None = None) -> list[str]:
         """Returns the ids that were run."""
         now = now or datetime.now(UTC)
+        quiet = (await settings_repo.quiet_hours(self.db)).contains(now.astimezone())
         due = [
             a for a in await automations.list_all(self.db, enabled_only=True)
-            if is_due(a, now) and not self.is_running(a.id)
+            if is_due(a, now, quiet=quiet) and not self.is_running(a.id)
         ]
-        await asyncio.gather(*(self.run(a) for a in due))
+        await asyncio.gather(*(self.run(a, "schedule") for a in due))
         return [a.id for a in due]
+
+    async def prune_runs(self) -> None:
+        await runs.prune(self.db, keep_days=self.keep_runs_days)
 
 
 async def scheduler_loop(
@@ -148,6 +162,8 @@ async def scheduler_loop(
         try:
             local = datetime.now().replace(second=0, microsecond=0)
             if local != last_minute:
+                if last_minute is None or local.minute == 0:
+                    await runner.prune_runs()
                 changed = await write_time(runner.db, local)
                 last_minute = local
                 new_minute = True

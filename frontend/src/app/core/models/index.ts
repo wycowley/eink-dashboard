@@ -9,3 +9,6 @@ export * from './screen';
 export * from './agent';
 export * from './user-request';
 export * from './widget';
+export * from './usage';
+export * from './run';
+export * from './settings';

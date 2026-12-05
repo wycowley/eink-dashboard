@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -11,8 +12,8 @@ import httpx2
 
 from app.auth import mcp as mcp_auth
 from app.auth import oauth, providers
-from app.db import approvals, automations, connections, secrets, state, tools
-from app.db.database import Database
+from app.db import approvals, automations, connections, runs, secrets, state, tools
+from app.db.database import Database, new_id, now
 from app.llm.usage import Caller, calling_as
 from app.models import (
     Automation,
@@ -24,6 +25,7 @@ from app.models import (
 )
 from app.models.approval import call_fingerprint
 from app.models.automation import RunStatus, now_ref, state_ref
+from app.models.run import RunTrigger
 from app.tools import base  # importing registers the builtins
 from app.tools import mcp as mcp_client
 from app.tools.sandbox import RequestRecord, SandboxError, SandboxResult, run_code
@@ -377,14 +379,19 @@ async def _run(db: Database, automation: Automation) -> bool:
 
 
 async def run_automation(
-    db: Database, automation: Automation, *, timeout: float = DEFAULT_TIMEOUT_SECONDS
+    db: Database,
+    automation: Automation,
+    *,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    triggered_by: RunTrigger = "manual",
 ) -> RunResult:
     """Never raises for a failing automation."""
     error: str | None = None
     status: RunStatus = "ok"
     changed = False
+    run_id, started_at, started = new_id(), now(), time.monotonic()
     try:
-        with calling_as(Caller("automation", automation_id=automation.id)):
+        with calling_as(Caller("automation", automation_id=automation.id, run_id=run_id)):
             changed = await asyncio.wait_for(_run(db, automation), timeout)
     except TimeoutError:
         status, error = "timeout", f"timed out after {timeout:g}s"
@@ -403,6 +410,21 @@ async def run_automation(
     if status != "ok" and automation.status != "needs_approval":
         await state.mark_stale(db, source=source_for(automation.id))
     await automations.record_run(db, automation.id, status, error=error)
+    try:
+        await runs.record(
+            db,
+            run_id=run_id,
+            automation_id=automation.id,
+            automation_name=automation.name,
+            triggered_by=triggered_by,
+            started_at=started_at,
+            duration_ms=int((time.monotonic() - started) * 1000),
+            status=status,
+            changed=changed,
+            error=error,
+        )
+    except Exception:
+        log.exception("couldn't log run of automation %s", automation.id)
     log.info("automation %r (%s): %s%s", automation.name, automation.id,
              status if status != "ok" else ("ok, changed" if changed else "ok, unchanged"),
              f" - {error}" if error else "")

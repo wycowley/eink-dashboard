@@ -1,0 +1,63 @@
+<div class="head">
+  <div>
+    <h2>Activity</h2>
+    <p class="lede">Every time an automation ran in the last week, newest first.</p>
+  </div>
+  <div class="segmented" role="group" aria-label="Which runs">
+    <button
+      type="button"
+      [class.on]="!store.errorsOnly()"
+      [attr.aria-pressed]="!store.errorsOnly()"
+      (click)="setErrorsOnly(false)"
+    >
+      All
+    </button>
+    <button
+      type="button"
+      [class.on]="store.errorsOnly()"
+      [attr.aria-pressed]="store.errorsOnly()"
+      (click)="setErrorsOnly(true)"
+    >
+      Failures
+    </button>
+  </div>
+</div>
+
+<div class="card log" (scroll)="onScroll($event)" tabindex="0" aria-label="Automation runs">
+  @if (groups(); as groups) {
+    @for (group of groups; track group.key) {
+      <h3 class="hour">{{ group.label }}</h3>
+      <ul>
+        @for (run of group.runs; track run.id) {
+          <li [class]="run.tone">
+            <span class="time">{{ run.time }}</span>
+            <span class="dot" aria-hidden="true"></span>
+            <div class="what">
+              <div class="line">
+                <strong class="name">{{ run.name }}</strong>
+                <span class="outcome">{{ run.outcome }}</span>
+              </div>
+              <span class="meta">{{ run.meta }}</span>
+              @if (run.error) {
+                <span class="error">{{ run.error }}</span>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    } @empty {
+      <p class="note empty">
+        {{ emptyText() }}
+      </p>
+    }
+    @if (store.loading()) {
+      <p class="note end">Loading…</p>
+    } @else if (store.done() && groups.length) {
+      <p class="note end">That's everything from the last 7 days.</p>
+    }
+  } @else if (store.error(); as error) {
+    <p class="note empty">{{ error }}</p>
+  } @else {
+    <p class="note empty">Loading…</p>
+  }
+</div>

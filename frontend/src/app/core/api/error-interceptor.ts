@@ -16,7 +16,8 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
       const detail = (err.error as { detail?: unknown } | null)?.detail;
       const reason = typeof detail === 'string' ? detail : err.statusText;
       return throwError(
-        () => new ApiError(err.status, `${req.method} ${req.url} → ${err.status} ${reason}`, detail),
+        () =>
+          new ApiError(err.status, `${req.method} ${req.url} → ${err.status} ${reason}`, detail),
       );
     }),
   );

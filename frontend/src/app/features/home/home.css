@@ -98,49 +98,48 @@
   width: min(800px, 100%);
   border-radius: var(--radius);
   box-shadow: var(--shadow-float);
+  container-type: inline-size;
+  /* One panel pixel, so the dots match the e-ink render (display/render.py). */
+  --px: calc(100cqw / 800);
 }
 .dots {
   position: absolute;
   left: 50%;
-  bottom: 10px;
+  bottom: calc(2 * var(--px));
   transform: translateX(-50%);
   display: flex;
-  gap: 2px;
+  gap: calc(8 * var(--px));
+  padding: calc(3 * var(--px)) calc(8 * var(--px));
+  border-radius: calc(8 * var(--px));
+  background: #fff;
 }
 .dot {
-  width: 22px;
-  height: 22px;
+  position: relative;
+  box-sizing: border-box;
+  width: calc(10 * var(--px));
+  height: calc(10 * var(--px));
   padding: 0;
-  border: none;
-  background: none;
+  border: calc(2 * var(--px)) solid #000;
+  border-radius: 50%;
+  background: transparent;
   cursor: pointer;
-  display: grid;
-  place-items: center;
+  transition: background-color 200ms ease;
 }
-.dot::after {
+/* Bigger hit area than the drawn ring. */
+.dot::before {
   content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  /* The panel is always white, so dots are dark in both themes. */
+  position: absolute;
+  inset: -6px;
+}
+.dot:hover {
+  background: rgb(0 0 0 / 0.3);
+}
+.dot.active {
   background: #000;
-  opacity: 0.25;
-  transition:
-    width 250ms ease,
-    opacity 250ms ease,
-    background-color 250ms ease;
-}
-.dot:hover::after {
-  opacity: 0.5;
-}
-.dot.active::after {
-  width: 18px;
-  opacity: 1;
-  background: var(--accent);
 }
 .dot:focus-visible {
   outline: 1.5px solid var(--accent);
-  border-radius: 999px;
+  outline-offset: 2px;
 }
 .prompt {
   /* Otherwise the positioned display's shadow paints over it. */
@@ -266,4 +265,36 @@
       opacity: 0;
     }
   }
+}
+.profile {
+  position: fixed;
+  z-index: 2;
+  top: 20px;
+  right: 20px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+.profile:hover {
+  color: var(--accent);
+}
+.profile:focus-visible {
+  outline: 1.5px solid var(--accent);
+}
+.profile svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }

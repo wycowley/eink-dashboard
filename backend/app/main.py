@@ -18,7 +18,9 @@ from app.api import (
     namespaces,
     oauth,
     render,
+    runs,
     screens,
+    settings as app_settings,
     spa,
     state,
     threads,
@@ -55,7 +57,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = settings
         app.state.db = await Database.open(settings.db_path)
         app.state.selector = Selector(app.state.db)
-        app.state.runner = Runner(app.state.db, timeout=settings.automation_timeout_seconds)
+        app.state.runner = Runner(
+            app.state.db,
+            timeout=settings.automation_timeout_seconds,
+            keep_runs_days=settings.run_log_days,
+        )
         await thread_repo.fail_running_turns(app.state.db, "interrupted by a restart")
         app.state.oauth_callbacks = OAuthCallbacks()
         app.state.turns = TurnManager(
@@ -130,6 +136,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         connections,
         threads,
         usage,
+        runs,
+        app_settings,
     ):
         app.include_router(module.router, prefix="/api")
     app.include_router(render.router)

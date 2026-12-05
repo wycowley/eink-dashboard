@@ -12,8 +12,8 @@ class FakeLLM:
         self.replies = list(replies)
         self.calls = []
 
-    async def complete(self, *, instructions, messages):
-        self.calls.append({"instructions": instructions, "messages": list(messages)})
+    async def complete(self, *, instructions, messages, schema=None):
+        self.calls.append({"instructions": instructions, "messages": list(messages), "schema": schema})
         return self.replies.pop(0)
 
 
@@ -98,6 +98,47 @@ async def test_max_chars_within_limit_makes_one_call(db, fake_llm):
     assert out == {"text": "short"} and len(llm.calls) == 1
 
 
+NEWS_FIELDS = {
+    "breaking": {"type": "boolean"},
+    "headline": {"type": "string", "description": "Empty if not breaking."},
+    "level": {"type": "string", "enum": ["low", "high"]},
+}
+
+
+async def test_fields_return_structured_output(db, fake_llm):
+    llm = fake_llm('{"breaking": true, "headline": " Quake hits city ", "level": "high"}')
+    await _link_openai_key(db)
+
+    out = await call_tool(
+        db, "llm_transform", {"prompt": "Breaking?", "data": [{"title": "Quake"}], "fields": NEWS_FIELDS}
+    )
+
+    assert out == {"breaking": True, "headline": "Quake hits city", "level": "high"}
+    assert llm.calls[0]["schema"] == {
+        "type": "object",
+        "properties": {
+            "breaking": {"type": "boolean"},
+            "headline": {"type": "string", "description": "Empty if not breaking."},
+            "level": {"type": "string", "enum": ["low", "high"]},
+        },
+        "required": ["breaking", "headline", "level"],
+        "additionalProperties": False,
+    }
+    assert "Task: Breaking?" in llm.calls[0]["instructions"]
+
+
+async def test_fields_max_chars_retries_long_text_field(db, fake_llm):
+    llm = fake_llm('{"breaking": true, "headline": "' + "x" * 30 + '"}', '{"breaking": true, "headline": "ok"}')
+    await _link_openai_key(db)
+    fields = {"breaking": {"type": "boolean"}, "headline": {"type": "string"}}
+
+    out = await call_tool(db, "llm_transform", {"prompt": "P", "fields": fields, "max_chars": 20})
+
+    assert out == {"breaking": True, "headline": "ok"}
+    assert "Each text field must be at most 20" in llm.calls[0]["instructions"]
+    assert "'headline' was too long (30 characters)" in llm.calls[1]["messages"][-1]["content"]
+
+
 async def test_needs_openai_connection(db, fake_llm):
     fake_llm("unused")
     with pytest.raises(ToolError, match="no connection"):
@@ -111,6 +152,8 @@ async def test_invalid_inputs(db, fake_llm):
         await call_tool(db, "llm_transform", {"data": 1})
     with pytest.raises(ToolError, match="max_chars"):
         await call_tool(db, "llm_transform", {"prompt": "P", "max_chars": 0})
+    with pytest.raises(ToolError, match="fields"):
+        await call_tool(db, "llm_transform", {"prompt": "P", "fields": {"x": {"type": "list"}}})
 
 
 def test_unknown_provider():

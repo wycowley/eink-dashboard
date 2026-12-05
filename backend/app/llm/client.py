@@ -33,7 +33,11 @@ OnText = Callable[[str], Awaitable[None]]
 
 
 class LLMProvider(Protocol):
-    async def complete(self, *, instructions: str, messages: list[Message]) -> str: ...
+    async def complete(
+        self, *, instructions: str, messages: list[Message], schema: dict[str, Any] | None = None
+    ) -> str:
+        """With `schema` (a strict JSON Schema object), the reply is JSON matching it."""
+        ...
 
     async def respond(
         self,
@@ -80,11 +84,21 @@ class OpenAIProvider:
         self._api_key = api_key
         self.model = model
 
-    async def complete(self, *, instructions: str, messages: list[Message]) -> str:
+    async def complete(
+        self, *, instructions: str, messages: list[Message], schema: dict[str, Any] | None = None
+    ) -> str:
+        params: dict[str, Any] = {
+            "model": self.model,
+            "instructions": instructions,
+            "input": messages,
+            "store": False,
+        }
+        if schema is not None:
+            params["text"] = {
+                "format": {"type": "json_schema", "name": "result", "schema": schema, "strict": True}
+            }
         async with _reported(self.model) as box, AsyncOpenAI(api_key=self._api_key) as client:
-            response = await client.responses.create(
-                model=self.model, instructions=instructions, input=messages, store=False
-            )
+            response = await client.responses.create(**params)
             box["usage"] = _usage(response.usage)
         return response.output_text
 

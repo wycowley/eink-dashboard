@@ -1,0 +1,28 @@
+"""App-wide settings the user edits in the web app."""
+
+from datetime import datetime
+
+from fastapi import APIRouter
+
+from app.db import settings
+from app.models import QuietHours, QuietHoursStatus
+
+from .deps import DB
+
+router = APIRouter(prefix="/settings", tags=["settings"])
+
+
+async def _status(db) -> QuietHoursStatus:
+    quiet = await settings.quiet_hours(db)
+    return QuietHoursStatus(**quiet.model_dump(), active=quiet.contains(datetime.now()))
+
+
+@router.get("/quiet-hours")
+async def get_quiet_hours(db: DB) -> QuietHoursStatus:
+    return await _status(db)
+
+
+@router.put("/quiet-hours")
+async def put_quiet_hours(db: DB, data: QuietHours) -> QuietHoursStatus:
+    await settings.set_quiet_hours(db, data)
+    return await _status(db)

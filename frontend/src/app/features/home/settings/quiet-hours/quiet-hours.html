@@ -1,0 +1,60 @@
+<div class="head">
+  <div>
+    <h2>Quiet hours</h2>
+    <p class="lede">
+      A daily window when automations that run on a repeating interval pause, to save cost
+      overnight. The clock, automations set for a time of day, and anything they trigger keep
+      running. Paused automations catch up when quiet hours end.
+    </p>
+  </div>
+</div>
+
+@if (vm(); as vm) {
+  <div class="card row" [class.off]="!vm.enabled">
+    <label class="switch">
+      <input
+        type="checkbox"
+        role="switch"
+        [checked]="vm.enabled"
+        aria-label="Quiet hours"
+        (change)="toggle($event)"
+      />
+      <span class="track" aria-hidden="true"></span>
+    </label>
+    <div class="times">
+      <label>
+        <span>From</span>
+        <input
+          type="time"
+          [value]="vm.start"
+          [disabled]="!vm.enabled"
+          (change)="setTime('start', $event)"
+        />
+      </label>
+      <label>
+        <span>to</span>
+        <input
+          type="time"
+          [value]="vm.end"
+          [disabled]="!vm.enabled"
+          (change)="setTime('end', $event)"
+        />
+      </label>
+    </div>
+    <p class="status" [class.now]="vm.quietNow">
+      @if (vm.quietNow) {
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
+        </svg>
+      }
+      {{ vm.status }}
+    </p>
+  </div>
+  @if (store.error(); as error) {
+    <p class="note error">{{ error }}</p>
+  }
+} @else if (store.error(); as error) {
+  <p class="note">{{ error }}</p>
+} @else {
+  <p class="note">Loading…</p>
+}
