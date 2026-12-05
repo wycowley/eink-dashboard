@@ -24,6 +24,49 @@
   bottom: calc(100dvh - var(--prompt-top, 100dvh) + 12px + var(--prompt-extra, 0px));
   overflow: visible;
 }
+.resizer {
+  position: fixed;
+  z-index: 1;
+  top: 72px;
+  bottom: 20px;
+  left: calc(20px + var(--panel-width) + 4px);
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.resizer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--muted);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 150ms ease,
+    height 200ms var(--ease-out),
+    background-color 150ms ease;
+}
+.resizer:hover::after,
+.resizer:focus-visible::after {
+  opacity: 0.45;
+}
+:host(.resizing) .resizer::after {
+  height: 72px;
+  opacity: 1;
+  background: var(--accent);
+}
+:host(.resizing) {
+  cursor: col-resize;
+  user-select: none;
+}
+:host(.resizing) .stage {
+  transition: none;
+}
 .slide-in {
   animation: slide-in 450ms var(--ease-out) both;
 }
@@ -46,9 +89,6 @@
   justify-content: center;
   gap: 32px;
   padding: 16px;
-}
-:host(.agent-open) {
-  --panel-width: 420px;
 }
 :host(.panel-open) .stage {
   padding-left: calc(var(--panel-width) + 40px);

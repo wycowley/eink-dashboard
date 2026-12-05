@@ -247,6 +247,22 @@ async def test_editing_code_asks_and_renaming_doesnt(chat):
     assert await executor.call_tool(chat.db, "renamed", {}) == 201
 
 
+async def test_missing_connection_lists_available_connections(chat):
+    conn = await connections.create(
+        chat.db,
+        ConnectionCreate(type="oauth", provider="google", display_name="Google (me@example.com)"),
+    )
+    err = await chat.fails(
+        "test_code",
+        source=FETCH,
+        hosts=["api.x.test"],
+        secrets=["access_token"],
+        connection_id="bad-id",
+    )
+    assert "doesn't exist" in err
+    assert f"Google (me@example.com) ({conn.id})" in err
+
+
 def test_the_agent_cant_write_http_requests():
     assert not {"try_http_request", "create_http_tool"} & TOOLS.keys()
 

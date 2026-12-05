@@ -85,13 +85,23 @@ async def check(db: Database, data: ToolCreate) -> None:
     await check_definition(db, data)
 
 
+async def _missing_connection(db: Database, connection_id: str) -> InvalidTool:
+    existing = await connections.list_all(db)
+    if existing:
+        available = ", ".join(f"{c.display_name} ({c.id})" for c in existing)
+        return InvalidTool(
+            f"connection {connection_id} doesn't exist. Available connections: {available}"
+        )
+    return InvalidTool(f"connection {connection_id} doesn't exist (no connections are set up yet)")
+
+
 async def check_definition(db: Database, data: ToolCreate) -> None:
     """Everything but the namespace, which a draft may not have yet."""
     connection = None
     if data.connection_id:
         connection = await connections.get(db, data.connection_id)
         if connection is None:
-            raise InvalidTool(f"connection {data.connection_id} doesn't exist")
+            raise await _missing_connection(db, data.connection_id)
     if data.secrets and connection is None:
         raise InvalidTool("a tool with secrets needs a connection_id")
     if data.kind == "mcp" and (connection is None or connection.type != "mcp" or not connection.url):
@@ -173,5 +183,5 @@ async def set_connection(db: Database, tool_id: str, connection_id: str | None) 
     """Allowed for builtins too."""
     await get(db, tool_id)
     if connection_id and not await connections.get(db, connection_id):
-        raise InvalidTool(f"connection {connection_id} doesn't exist")
+        raise await _missing_connection(db, connection_id)
     return await tools.set_connection(db, tool_id, connection_id)

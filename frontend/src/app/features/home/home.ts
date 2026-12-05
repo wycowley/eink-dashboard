@@ -22,6 +22,23 @@ import { StatePanel } from './state-panel/state-panel';
 import { ToolsPanel } from './tools-panel/tools-panel';
 import { WidgetsPanel } from './widgets-panel/widgets-panel';
 
+const WIDTH_KEY = 'panel-width';
+const MIN_WIDTH = 260;
+const MAX_WIDTH = 800;
+/** Matches `.panel` left and `.resizer` offset in home.css. */
+const PANEL_LEFT = 20;
+const HANDLE_GAP = 4;
+
+function loadWidth(): number | null {
+  const saved = Number(localStorage.getItem(WIDTH_KEY));
+  return saved > 0 ? saved : null;
+}
+
+function saveWidth(width: number | null): void {
+  if (width === null) localStorage.removeItem(WIDTH_KEY);
+  else localStorage.setItem(WIDTH_KEY, String(width));
+}
+
 /** Layout shell: the navbar, the open section's panel, the preview and the prompt. */
 @Component({
   selector: 'app-home',
@@ -44,6 +61,8 @@ import { WidgetsPanel } from './widgets-panel/widgets-panel';
     '[style.--prompt-top.px]': 'promptSlot()?.top',
     '[style.--prompt-height.px]': 'promptSlot()?.height',
     '[style.--prompt-extra.px]': 'promptExtra()',
+    '[style.--panel-width.px]': 'panelWidth()',
+    '[class.resizing]': 'drag() !== null',
     '(window:resize)': 'measureSlot()',
   },
   templateUrl: './home.html',
@@ -67,6 +86,11 @@ export class Home {
   protected readonly promptSlot = signal<{ top: number; height: number } | null>(null);
   /** How far the prompt has grown above its one-line height. */
   protected readonly promptExtra = signal(0);
+
+  /** The width the user dragged the panels to; null keeps the CSS default. */
+  protected readonly panelWidth = signal<number | null>(loadWidth());
+  /** Where a resize drag started. */
+  protected readonly drag = signal<{ x: number; width: number } | null>(null);
 
   protected readonly dots = computed(() =>
     (this.display.status()?.screens ?? []).map((s) => ({
@@ -158,6 +182,51 @@ export class Home {
       this.promptSlot.set({ top: prompt.top + extra, height: prompt.height - extra });
     }
     this.glide(() => this.section.set(section));
+  }
+
+  protected startResize(event: PointerEvent): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget as HTMLElement;
+    handle.setPointerCapture(event.pointerId);
+    this.drag.set({ x: event.clientX, width: this.currentWidth(handle) });
+  }
+
+  protected resize(event: PointerEvent): void {
+    const drag = this.drag();
+    if (drag) this.setWidth(drag.width + event.clientX - drag.x);
+  }
+
+  protected endResize(): void {
+    if (!this.drag()) return;
+    this.drag.set(null);
+    saveWidth(this.panelWidth());
+  }
+
+  protected resizeByKey(event: KeyboardEvent): void {
+    const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    this.setWidth(this.currentWidth(event.currentTarget as HTMLElement) + step);
+    saveWidth(this.panelWidth());
+  }
+
+  protected resetWidth(): void {
+    this.panelWidth.set(null);
+    saveWidth(this.panelWidth());
+    afterNextRender(() => this.measureSlot(), { injector: this.injector });
+  }
+
+  /** The handle sits just right of the panel. */
+  private currentWidth(handle: HTMLElement): number {
+    return handle.getBoundingClientRect().left - PANEL_LEFT - HANDLE_GAP;
+  }
+
+  private setWidth(width: number): void {
+    const max = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, innerWidth - 360));
+    const clamped = Math.round(Math.min(max, Math.max(MIN_WIDTH, width)));
+    this.panelWidth.set(clamped);
+    afterNextRender(() => this.measureSlot(), { injector: this.injector });
   }
 
   /** The empty slot left in the stage moves when the window resizes; the prompt follows. */

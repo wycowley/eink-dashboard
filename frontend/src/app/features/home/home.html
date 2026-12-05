@@ -28,6 +28,25 @@
 } @else if (section() === 'connections') {
   <app-connections-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
 }
+@if (section()) {
+  <div
+    class="resizer"
+    animate.enter="slide-in"
+    animate.leave="slide-out"
+    role="separator"
+    aria-orientation="vertical"
+    aria-label="Resize panel"
+    title="Drag to resize, double-click to reset"
+    tabindex="0"
+    (pointerdown)="startResize($event)"
+    (pointermove)="resize($event)"
+    (pointerup)="endResize()"
+    (pointercancel)="endResize()"
+    (lostpointercapture)="endResize()"
+    (dblclick)="resetWidth()"
+    (keydown)="resizeByKey($event)"
+  ></div>
+}
 <main class="stage">
   @if (layout.editingId()) {
     <app-screen-editor animate.enter="rise-in" />

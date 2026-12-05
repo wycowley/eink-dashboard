@@ -4,7 +4,7 @@ An integration makes a service's data available as a **tool**: a short Python fu
 
 What can be connected:
 
-- **Ready-made tools** (find them with tool search, run with `test_tool`): `rss_items` (any RSS or Atom feed, no key), `gmail_messages` (after `start_oauth("google", ["gmail"])`) and `panel_image` (see the `automations` skill). Use them instead of writing code.
+- **Ready-made tools** (search and run with `test_tool`): `rss_items` (RSS/Atom, no key), `gmail_messages` (after `start_oauth("google", ["gmail"])`). For e-ink images in automations, use `panel_image` (see `automations`).
 - **Remote MCP servers** (Notion, Linear, GitHub, ...): a service's own tools, via `connect_mcp_server`.
 - **Signing in** to Google: `start_oauth`, then code tools that send the access token.
 - **Code tools** for APIs with no key or with an API key or token, and for reshaping data already in state.
@@ -30,14 +30,15 @@ Prefer a service's official remote MCP server over hand-written tools: it brings
 
 1. **Look first.** `list_integrations`; reuse a tool or connection that fits.
 2. **Research the API** with web search: official docs for the base URL, the endpoint, how the key is sent (header or query), and cost. Prefer a free tier and a keyless API when just as good.
-3. **Get the key** with `request_api_key` if needed. You never see it.
+3. **Confirm first** if the user didn't name a service/API: stop and briefly recommend one (cost/free tier, alternatives, schedule, screen) before calling `request_api_key`.
+4. **Get the key** with `request_api_key` if needed. You never see it.
     - `hosts`: exactly the API's host(s), e.g. `["api.wmata.com"]`.
     - `instructions`: short plain steps for a non-technical person. `signup_url`: where to get it.
     - `secret_name`: service plus kind, e.g. `wmata_api_key`. Never a bare `api_key`.
     - `cancelled` or `timed_out`: stop and tell the user they can ask again.
-4. **Test** with `test_code` until the output is right. The user approves what it may reach once per reply, so declare everything it needs the first time, and nothing more.
-5. **Save** with `create_code_tool`, passing exactly what you tested. The user reads the code: keep it short and plain.
-6. **Finish the goal.** Unless they only asked a question you can now answer with `test_tool`, load `automations` to fetch the data on a schedule and `layout` to show it.
+5. **Test** with `test_code` until the output is right. The user approves what it may reach once per reply, so declare everything it needs the first time, and nothing more.
+6. **Save** with `create_code_tool`, passing exactly what you tested. The user reads the code: keep it short and plain.
+7. **Finish the goal.** Unless they only asked a question you can now answer with `test_tool`, load `automations` to fetch the data on a schedule and `layout` to show it.
 
 ## Writing the code
 
@@ -65,7 +66,7 @@ async def run(inputs, ctx):
 
 - `namespace`: the service, e.g. `wmata`; describe it in one sentence. Tool `name`: service plus what it gets, e.g. `wmata_next_trains`. One tool per endpoint.
 - `description`: what it returns and when to use it (other chats find tools by searching it).
-- `input_schema`: describe every property; give a `default` for the user's own values (station, city) so automations need no inputs.
+- `input_schema`: describe every property. Make tools general so multiple automations can reuse them: a `get_stock(symbol)` or `get_n_calendar_events()` tool, not `get_google_stock()` or `get_next_5_events()`.
 - `output_schema`: start from the one `test_code` returned and describe fields whose meaning isn't obvious (units, codes).
 
 ## When something fails

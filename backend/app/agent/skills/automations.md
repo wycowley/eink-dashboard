@@ -39,29 +39,29 @@ Next 7 days: `"timeMin": {"$now": {}}`, `"timeMax": {"$now": {"offset": "7d"}}`.
 
 ## llm_transform
 
-Runs a language model over data and returns `{"text": "..."}`. Inputs: `prompt`, `data` (usually `{"$state": "<key>"}`), optional `max_chars`. Use it to summarize, shorten or pick things out of data already in state. Every run costs money: trigger it `on_change` of the raw data, never on an interval; set `max_chars` so the text fits; don't use it for what the data already contains.
+Runs an LLM over data and returns `{"text": "..."}`. Inputs (don't call `get_tool`): `{"prompt": str, "data": any | {"$state": key}, "max_chars"?: int >= 1}`. Trigger `on_change` (only use cron/interval if explicitly asked), set `max_chars` to fit, and skip it when the data already has what you need.
 
 ## Pictures
 
-Images reach state as `data:` URLs: an MCP or code tool that returns a picture puts it under `images` in its output. You can't see images or pass one between tools yourself; any result you read only shows a note like `[image/png, about 120 KB, not shown]`. Images only move through state, and the raw image is the wrong size and in color, so chain `panel_image`:
+Images reach state as `data:` URLs: an MCP or code tool that returns a picture puts it under `images` in its output. You can't see images or pass one between tools yourself; any result you read only shows a note like `[image/png, about 120 KB, not shown]`. Images only move through state, and the raw image is the wrong size and in color, so chain `panel_image` (don't call `get_tool`):
 
 ```
 export board   interval 3600                → lucid.board        (output has "images")
 board picture  on_change [lucid.board]      → lucid.board_image
-               tool panel_image, inputs {"image": {"$state": "lucid.board"}, "width": 760, "height": 440}
+               tool panel_image, inputs {"image": {"$state": "lucid.board"}, "width": 760, "height": 440, "fit": "contain", "style": "drawing", "trim": true}
 ```
 
-- `image`: a data: URL, an http(s) URL, or a whole output with `image`/`images` (the first is used).
-- `width`, `height`: its size on screen, so it isn't scaled again (the placement box minus a card's border, padding and label).
+- `image` (required): a data: URL, an http(s) URL, or a whole output with `image`/`images` (the first is used).
+- `width`, `height` (optional ints, default 800×480): its size on screen, so it isn't scaled again (the placement box minus a card's border, padding and label).
 - `style`: `drawing` (default; sharp black and white for diagrams, text) or `photo` (dithered). `fit`: `contain` (default) or `cover`. `trim` (default true) drops white margins.
 
 The output is `{"image": "data:...", "width", "height"}`. Big diagrams get hard to read at 800×480: warn the user, and offer to export only part of it.
 
 ## How to work
 
-1. Look first: `list_automations` and `read_state`.
-2. Create or update the automation, then `run_automation` and check the value. For a chain, run the first and read state for the last key.
-3. If it fails, fix it with `update_automation` and run again. If the approach is wrong, `undo_changes`. Never leave a broken automation behind.
+1. Look only at what you need: `list_automations` (includes `description`, `tool`, `output_key`) if reusing/editing, and `read_state` for relevant keys. Only call `get_automation` when editing one or `read_state` isn't enough.
+2. Create or update the automation. `create_automation` runs enabled interval/cron automations (and `on_change` when watched state exists) and returns `output_key` + `value` — no follow-up `run_automation` needed unless skipped, `manual`, or updated. Create chains upstream-first.
+3. If a run fails, fix it with `update_automation` and `run_automation`. If the approach is wrong, `undo_changes`. Never leave a broken automation behind.
 4. A code tool with network access needs the user's approval of what it sends and where. `create_automation` and `update_automation` show the card themselves; `declined` means it wasn't saved. Changing its tool, inputs, schedule or data source pauses it: `automations_waiting_for_approval` lists those and `request_automation_approval` asks. If the tool itself needs approval first, load `integrations`, call `update_tool` with `changes: {}`, then ask again. Until approved, the display keeps the last value.
 5. If a run fails because a service isn't connected or a key is missing, tell the user what to connect on the Connections page.
 6. Finish by saying in plain words what now happens and how often, and that the data still needs a place on a screen if nothing shows it.

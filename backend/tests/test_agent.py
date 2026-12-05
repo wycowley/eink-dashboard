@@ -230,17 +230,17 @@ async def weather(db, monkeypatch):
 async def test_user_tools_are_deferred_namespaces_with_tool_search(db):
     user_tools = await load_user_tools(db, timeout=5)
 
-    assert [s["type"] for s in user_tools.definitions] == ["namespace"] * 4 + ["tool_search"]
-    assert [s["name"] for s in user_tools.definitions[:4]] == ["gmail", "images", "rss", "weather"]
-    namespace = user_tools.definitions[3]
+    assert [s["type"] for s in user_tools.definitions] == ["namespace"] * 3 + ["tool_search"]
+    assert [s["name"] for s in user_tools.definitions[:3]] == ["gmail", "rss", "weather"]
+    namespace = user_tools.definitions[2]
     assert namespace["name"] == "weather" and namespace["description"]
     (function,) = namespace["tools"]
     assert function["name"] == "weather" and function["defer_loading"] is True
     assert "location" in function["parameters"]["properties"]
     # What it returns rides in the description.
     assert "\nReturns: location_name (string), temperature (number)" in function["description"]
-    # The agent is already an LLM.
-    assert not user_tools.has("llm_transform")
+    # Automation-only tools aren't exposed directly in chat.
+    assert not user_tools.has("llm_transform") and not user_tools.has("panel_image")
 
 
 async def test_no_tool_search_without_user_tools(db):
@@ -272,7 +272,7 @@ async def test_agent_calls_a_user_tool_with_its_secrets(db, weather):
         user_tools=await load_user_tools(db, timeout=5),
     )
 
-    assert [t["type"] for t in llm.calls[0]["tools"]] == ["function"] + ["namespace"] * 4 + ["tool_search"]
+    assert [t["type"] for t in llm.calls[0]["tools"]] == ["function"] + ["namespace"] * 3 + ["tool_search"]
     assert weather.calls == [({"location": "Provo"}, {"weather_api_key": "wx-secret"})]
     result = next(e for e in events if e["type"] == "tool_result")
     assert result["ok"] and json.loads(result["output"])["temperature"] == 61
@@ -832,11 +832,14 @@ async def test_unknown_skill(db):
 async def test_agent_builds_runs_and_edits_an_automation(db, weather):
     llm = FakeLLM(
         call("load_skill", {"name": "automations"}, "c1"),
-        call("create_automation", WEATHER_AUTOMATION, "c3"),
+        call("create_automation", {**WEATHER_AUTOMATION, "description": "Provo forecast"}, "c3"),
         text("Created."),
     )
     thread, turn, results = await _skill_turn(db, llm)
     created = json.loads(results[1]["output"])
+    # Enabled interval automations run right away on create and return state output.
+    assert (created["last_run_status"], created["output_key"]) == ("ok", "weather.today")
+    assert json.loads(created["value"])["location_name"] == "Provo"
 
     llm = FakeLLM(
         call("run_automation", {"id": created["id"]}, "c4"),
@@ -852,10 +855,69 @@ async def test_agent_builds_runs_and_edits_an_automation(db, weather):
     updated = json.loads(results[1]["output"])
     assert (updated["enabled"], updated["id"]) == (False, created["id"])
     [listed] = json.loads(results[2]["output"])
-    assert (listed["name"], listed["last_run_status"]) == ("Weather", "ok")
+    assert (listed["name"], listed["description"], listed["last_run_status"]) == (
+        "Weather", "Provo forecast", "ok"
+    )
+    assert "inputs" not in listed
 
     assert [c.kind for c in await agent_changes.list_for_turn(db, turn.id)] == ["created"]
     assert [c.kind for c in await agent_changes.list_for_turn(db, turn2.id)] == ["changed"]
+
+
+async def test_create_automation_run_now_and_schedule_defaults(db, weather):
+    llm = FakeLLM(
+        call("load_skill", {"name": "automations"}, "c1"),
+        call(
+            "create_automation",
+            {**WEATHER_AUTOMATION, "name": "Skipped", "output_key": "weather.skip", "run_now": False},
+            "c2",
+        ),
+        call(
+            "create_automation",
+            {
+                **WEATHER_AUTOMATION,
+                "name": "Manual",
+                "output_key": "weather.manual",
+                "schedule": {"kind": "manual"},
+            },
+            "c3",
+        ),
+        call(
+            "create_automation",
+            {
+                **WEATHER_AUTOMATION,
+                "name": "MissingWatch",
+                "output_key": "weather.watch_missing",
+                "schedule": {"kind": "on_change", "keys": ["missing.key"]},
+            },
+            "c4",
+        ),
+        text("Done."),
+    )
+    _, _, results = await _skill_turn(db, llm)
+    for res in results[1:]:
+        body = json.loads(res["output"])
+        assert body["last_run_status"] is None and "value" not in body
+
+    await state.set(db, "trigger.key", {"ok": True}, source="user")
+    llm2 = FakeLLM(
+        call("load_skill", {"name": "automations"}, "c1"),
+        call(
+            "create_automation",
+            {
+                **WEATHER_AUTOMATION,
+                "name": "ReadyWatch",
+                "output_key": "weather.watch_ready",
+                "schedule": {"kind": "on_change", "keys": ["trigger.key"]},
+            },
+            "c2",
+        ),
+        text("Done."),
+    )
+    _, _, results2 = await _skill_turn(db, llm2)
+    ready = json.loads(results2[1]["output"])
+    assert (ready["last_run_status"], ready["output_key"]) == ("ok", "weather.watch_ready")
+    assert json.loads(ready["value"])["location_name"] == "Provo"
 
 
 async def test_agent_undoes_its_own_failed_attempt(db):

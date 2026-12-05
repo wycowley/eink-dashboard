@@ -11,8 +11,8 @@ from app.runtime.executor import ToolError
 from .calls import Ask, call_user_tool
 from .tools.base import format_output
 
-# Not offered to the agent, which is already an LLM.
-HIDDEN = {"llm_transform"}
+# Automation-only: the agent is already an LLM and can't see or pass images directly.
+HIDDEN = {"llm_transform", "panel_image"}
 
 
 def _type(schema: dict[str, Any]) -> str:

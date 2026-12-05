@@ -46,13 +46,15 @@ async def create(
     *,
     automation_id: str | None = None,
     journal: Journal | None = None,
+    trigger: bool = True,
 ) -> Automation:
     """`automation_id`: the id it was approved under."""
     await check_tool_exists(db, data.tool)
     await check_no_cycle(db, data, replacing=None)
     automation = await automations.create(db, data, automation_id=automation_id)
     await record(journal, "automation", automation.id, None, automation)
-    await start_if_inputs_exist(db, runner, automation)
+    if trigger:
+        await start_if_inputs_exist(db, runner, automation)
     return automation
 
 

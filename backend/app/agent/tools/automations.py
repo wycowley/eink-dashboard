@@ -8,7 +8,7 @@ from pydantic import Field
 from app.db import automations, state
 from app.db.database import new_id
 from app.models import Automation, AutomationCreate
-from app.models.automation import AutomationPatch
+from app.models.automation import AutomationPatch, ManualSchedule, OnChangeSchedule
 from app.models.common import Model
 from app.services import approvals
 from app.services import automations as service
@@ -24,6 +24,17 @@ MAX_VALUE_CHARS = 4_000
 SAVED_FIELDS = {"id", "name", "enabled", "status", "last_run_status", "last_error"}
 
 
+class CreateAutomationInput(AutomationCreate):
+    run_now: bool | None = Field(
+        default=None,
+        description=(
+            "Run once right away and return the output value. Defaults to true for enabled "
+            "interval/cron automations (and on_change ones whose watched state already exists), "
+            "false for manual or disabled ones. Pass true to force a run or false to skip it."
+        ),
+    )
+
+
 class UpdateAutomationInput(Model):
     id: str
     changes: AutomationPatch = Field(description="Only the fields to change.")
@@ -34,8 +45,8 @@ async def _list_automations(ctx: ToolContext, data: NoInput) -> list[dict[str, A
         a.model_dump(
             mode="json",
             include={
-                "id", "name", "schedule", "tool", "output_key", "enabled", "status",
-                "last_run_at", "last_run_status", "last_error",
+                "id", "name", "description", "schedule", "tool", "output_key", "enabled",
+                "status", "last_run_at", "last_run_status", "last_error",
             },
         )
         for a in await automations.list_all(ctx.db)
@@ -46,16 +57,41 @@ async def _get_automation(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
     return (await service.get(ctx.db, data.id)).model_dump(mode="json")
 
 
-async def _create(ctx: ToolContext, data: AutomationCreate) -> dict[str, Any]:
-    await service.check_tool_exists(ctx.db, data.tool)
-    await service.check_no_cycle(ctx.db, data, replacing=None)
+async def _should_run_now(ctx: ToolContext, data: CreateAutomationInput) -> bool:
+    if data.run_now is not None:
+        return data.run_now
+    if not data.enabled or isinstance(data.schedule, ManualSchedule):
+        return False
+    if isinstance(data.schedule, OnChangeSchedule):
+        for key in data.schedule.keys:
+            if await state.get(ctx.db, key) is not None:
+                return True
+        return False
+    return True
+
+
+async def _create(ctx: ToolContext, data: CreateAutomationInput) -> dict[str, Any]:
+    create_data = AutomationCreate.model_validate(
+        data.model_dump(include=set(AutomationCreate.model_fields))
+    )
+    await service.check_tool_exists(ctx.db, create_data.tool)
+    await service.check_no_cycle(ctx.db, create_data, replacing=None)
     automation_id = new_id()
-    answer = await _approve(ctx, automation_id, data)
+    answer = await _approve(ctx, automation_id, create_data)
     if answer != "approved":
         return {"result": answer}
+    should_run = await _should_run_now(ctx, data)
     automation = await service.create(
-        ctx.db, ctx.runner, data, automation_id=automation_id, journal=ctx.journal
+        ctx.db,
+        ctx.runner,
+        create_data,
+        automation_id=automation_id,
+        journal=ctx.journal,
+        trigger=not should_run,
     )
+    if should_run:
+        ran = await service.run(ctx.db, ctx.runner, automation.id)
+        return await _described(ctx, ran) | await _value_preview(ctx, ran)
     return await _described(ctx, automation)
 
 
@@ -107,28 +143,31 @@ async def _described(ctx: ToolContext, automation: Automation) -> dict[str, Any]
     return current.model_dump(mode="json", include=SAVED_FIELDS) | waiting
 
 
-async def _run(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
-    automation = await service.run(ctx.db, ctx.runner, data.id)
-    result: dict[str, Any] = {
-        "status": automation.last_run_status,
-        "error": automation.last_error,
-        "output_key": automation.output_key,
-    }
+async def _value_preview(ctx: ToolContext, automation: Automation) -> dict[str, Any]:
+    preview: dict[str, Any] = {"output_key": automation.output_key}
     entry = await state.get(ctx.db, automation.output_key)
     if automation.last_run_status == "ok" and entry is not None:
         value = json.dumps(hide_images(entry.value), default=str)
         if len(value) > MAX_VALUE_CHARS:
             value = value[:MAX_VALUE_CHARS] + " [truncated]"
-        result["value"] = value
-    return result
+        preview["value"] = value
+    return preview
+
+
+async def _run(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
+    automation = await service.run(ctx.db, ctx.runner, data.id)
+    return {
+        "status": automation.last_run_status,
+        "error": automation.last_error,
+    } | await _value_preview(ctx, automation)
 
 
 AUTOMATION_TOOLS = [
     AgentTool(
         name="list_automations",
         description=(
-            "List the user's automations: id, name, schedule, the tool each one calls, "
-            "the state key it writes, whether it is enabled, and how its last run went."
+            "List the user's automations: id, name, description, schedule, the tool each one "
+            "calls, the state key it writes, whether it is enabled, and how its last run went."
         ),
         input_model=NoInput,
         handler=_list_automations,
@@ -142,11 +181,12 @@ AUTOMATION_TOOLS = [
     AgentTool(
         name="create_automation",
         description=(
-            "Create an automation. If it triggers on a state change and that state "
-            "already exists, it runs right away. The user approves one that runs a code tool "
+            "Create an automation. By default, runs enabled interval/cron automations (and "
+            "on_change ones when watched state exists) right away and returns output_key and "
+            "value (pass run_now: false to skip). The user approves one that runs a code tool "
             "with network access first; result: declined or timed_out if they don't."
         ),
-        input_model=AutomationCreate,
+        input_model=CreateAutomationInput,
         handler=_create,
     ),
     AgentTool(

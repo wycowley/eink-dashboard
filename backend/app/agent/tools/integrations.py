@@ -170,7 +170,7 @@ INTEGRATION_TOOLS = [
         name="list_integrations",
         description=(
             "List the user's services (kind, connection, tool count; tool names too, except "
-            "for MCP servers, whose tools you find with tool_search) and their connections "
+            "for MCP servers, which you search for directly) and their connections "
             "(status, error, which secrets are stored, and for a sign-in its scopes). Never shows secret values."
         ),
         input_model=NoInput,
