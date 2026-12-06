@@ -30,6 +30,8 @@ class LLMResponse:
 
 
 OnText = Callable[[str], Awaitable[None]]
+# An output item as it starts (`done` False) and as it finishes (`done` True).
+OnItem = Callable[[dict[str, Any], bool], Awaitable[None]]
 
 
 class LLMProvider(Protocol):
@@ -46,8 +48,10 @@ class LLMProvider(Protocol):
         input: list[dict[str, Any]],
         tools: list[dict[str, Any]],
         on_text: OnText | None = None,
+        on_item: OnItem | None = None,
     ) -> LLMResponse:
-        """One model call that may return tool calls. `on_text` gets text as it streams."""
+        """One model call that may return tool calls. `on_text` and `on_item` get output as it
+        streams."""
         ...
 
 
@@ -109,6 +113,7 @@ class OpenAIProvider:
         input: list[dict[str, Any]],
         tools: list[dict[str, Any]],
         on_text: OnText | None = None,
+        on_item: OnItem | None = None,
     ) -> LLMResponse:
         params: dict[str, Any] = {
             "model": self.model,
@@ -129,6 +134,10 @@ class OpenAIProvider:
                 if event.type == "response.output_text.delta":
                     if on_text:
                         await on_text(event.delta)
+                elif event.type in ("response.output_item.added", "response.output_item.done"):
+                    if on_item:
+                        item = event.item.model_dump(mode="json", exclude_none=True)
+                        await on_item(item, event.type == "response.output_item.done")
                 elif event.type in ("response.completed", "response.incomplete"):
                     final = event.response
                 elif event.type == "response.failed":

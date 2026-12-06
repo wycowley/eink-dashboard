@@ -163,7 +163,9 @@
 
 <ng-template #spans let-spans>
   @for (span of spans; track $index) {
-    @if (span.code) {
+    @if (span.href) {
+      <a [href]="span.href" target="_blank" rel="noopener noreferrer">{{ span.text }}</a>
+    } @else if (span.code) {
       <code>{{ span.text }}</code>
     } @else if (span.bold) {
       <strong>{{ span.text }}</strong>

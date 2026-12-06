@@ -2,13 +2,14 @@ import { Pipe, PipeTransform } from '@angular/core';
 
 /**
  * The little markdown the agent writes: paragraphs, bullet and numbered lists, headings,
- * **bold**, *italic* and `code`. Parsed to plain data the template renders, never to HTML.
+ * **bold**, *italic*, `code` and [links](https://…). Parsed to plain data the template renders, never to HTML.
  */
 export interface Span {
   text: string;
   bold?: boolean;
   italic?: boolean;
   code?: boolean;
+  href?: string;
 }
 
 export type Block =
@@ -50,13 +51,17 @@ export function parseMarkdown(text: string): Block[] {
 
 function inline(text: string): Span[] {
   const spans: Span[] = [];
-  const pattern = /(\*\*|__)(.+?)\1|`([^`]+)`|(\*|_)(?!\s)(.+?)\4/g;
+  const pattern =
+    /\[(?<label>[^\]]+)\]\((?<href>(?:https?:\/\/|mailto:)[^\s)]+)\)|(?<url>https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])|(\*\*|__)(?<bold>.+?)\4|`(?<code>[^`]+)`|(\*|_)(?!\s)(?<italic>.+?)\7/g;
   let at = 0;
   for (const match of text.matchAll(pattern)) {
+    const g = match.groups!;
     if (match.index > at) spans.push({ text: text.slice(at, match.index) });
-    if (match[2] !== undefined) spans.push({ text: match[2], bold: true });
-    else if (match[3] !== undefined) spans.push({ text: match[3], code: true });
-    else spans.push({ text: match[5], italic: true });
+    if (g['href'] !== undefined) spans.push({ text: g['label'], href: g['href'] });
+    else if (g['url'] !== undefined) spans.push({ text: g['url'], href: g['url'] });
+    else if (g['bold'] !== undefined) spans.push({ text: g['bold'], bold: true });
+    else if (g['code'] !== undefined) spans.push({ text: g['code'], code: true });
+    else spans.push({ text: g['italic'], italic: true });
     at = match.index + match[0].length;
   }
   if (at < text.length) spans.push({ text: text.slice(at) });

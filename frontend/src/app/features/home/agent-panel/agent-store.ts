@@ -327,7 +327,12 @@ export class AgentStore {
         return this.patch(id, (m) => ({
           parts: m.parts.map((p) =>
             p.kind === 'tool' && p.callId === event.call_id
-              ? { ...p, output: event.output, state: event.ok ? 'done' : 'failed' }
+              ? {
+                  ...p,
+                  args: event.arguments ?? p.args,
+                  output: event.output,
+                  state: event.ok ? 'done' : 'failed',
+                }
               : p,
           ),
         }));

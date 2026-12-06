@@ -45,12 +45,17 @@ class FakeLLM:
         self.calls = []
         self.usage_per_call = usage_per_call
 
-    async def respond(self, *, instructions, input, tools, on_text=None):
+    async def respond(self, *, instructions, input, tools, on_text=None, on_item=None):
         self.calls.append({"instructions": instructions, "input": input, "tools": tools})
         response = self.responses.pop(0)
         if isinstance(response, Exception):
             await usage.report("fake-model", Usage(), 1, type(response).__name__)
             raise response
+        if on_item:
+            for item in response.items:
+                if item.get("type") != "message":
+                    await on_item(item, False)
+                    await on_item(item, True)
         if response.text and on_text:
             await on_text(response.text)
         await usage.report("fake-model", self.usage_per_call, 1)
@@ -131,6 +136,17 @@ async def test_tool_call_result_goes_back_to_the_model(db):
         "function_call_output",
         "message",
     ]
+
+
+async def test_web_search_shows_before_the_text_that_follows_it(db):
+    search = {"type": "web_search_call", "id": "ws1", "status": "completed", "action": {"query": "news"}}
+    answer = text("Here is the news.")
+    llm = FakeLLM(LLMResponse(items=[search, *answer.items], text=answer.text))
+    _, events = await _turn(db, llm)
+
+    assert [e["type"] for e in events] == ["tool_call", "tool_result", "text"]
+    assert events[0]["name"] == "web_search"
+    assert events[1]["arguments"] == '{"query": "news"}'
 
 
 async def test_tool_errors_are_returned_not_raised(db):

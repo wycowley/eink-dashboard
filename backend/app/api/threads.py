@@ -87,7 +87,7 @@ def _sse(event: dict[str, Any]) -> str:
 @router.post("/{thread_id}/turns")
 async def create_turn(db: DB, turns: Turns, thread_id: str, data: TurnCreate) -> StreamingResponse:
     """Send a message. Streams `text/event-stream` events until the turn ends:
-    `turn_started`, `text` (delta), `tool_call`, `tool_result`, `context` (tokens after
+    `turn_started`, `text` (delta), `tool_call`, `tool_result` (with `arguments` when only known at the end), `context` (tokens after
     each model call), `user_request`,
     `user_request_closed`, `turn_finished` (status, error, usage, changes). The turn
     keeps running if the client disconnects."""

@@ -60,6 +60,22 @@ async def run_turn(
     async def on_text(delta: str) -> None:
         await emit({"type": "text", "delta": delta})
 
+    async def on_item(item: dict[str, Any], done: bool) -> None:
+        # Hosted tools run on the provider's side mid-response; show them like any other.
+        if item.get("type") != "web_search_call":
+            return
+        call_id = item.get("id", "")
+        query = (item.get("action") or {}).get("query")
+        arguments = json.dumps({"query": query}) if isinstance(query, str) else "{}"
+        if not done:
+            await emit({"type": "tool_call", "call_id": call_id, "name": "web_search", "arguments": arguments})
+            return
+        ok = item.get("status") != "failed"
+        # The query is only known once the search finishes.
+        await emit(
+            {"type": "tool_result", "call_id": call_id, "ok": ok, "output": "", "arguments": arguments}
+        )
+
     await add([{"role": "user", "content": message}])
 
     for _ in range(max_steps):
@@ -81,20 +97,10 @@ async def run_turn(
             input=list(history),
             tools=definitions,
             on_text=on_text,
+            on_item=on_item,
         )
         await add(response.items)
         await _emit_context(emit, response)
-        for item in response.items:
-            # Hosted tools ran on the provider's side; show them like any other.
-            if item.get("type") == "web_search_call":
-                call_id = item.get("id", "")
-                query = (item.get("action") or {}).get("query")
-                arguments = json.dumps({"query": query}) if isinstance(query, str) else "{}"
-                await emit(
-                    {"type": "tool_call", "call_id": call_id, "name": "web_search", "arguments": arguments}
-                )
-                ok = item.get("status") != "failed"
-                await emit({"type": "tool_result", "call_id": call_id, "ok": ok, "output": ""})
         calls = _function_calls(response.items)
         if not calls:
             return
@@ -122,6 +128,7 @@ async def run_turn(
         input=list(history),
         tools=[],
         on_text=on_text,
+        on_item=on_item,
     )
     await add(response.items)
     await _emit_context(emit, response)

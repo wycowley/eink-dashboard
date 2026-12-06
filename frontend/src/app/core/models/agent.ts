@@ -46,7 +46,8 @@ export type AgentEvent =
   | { type: 'turn_started'; turn_id: string }
   | { type: 'text'; delta: string }
   | { type: 'tool_call'; call_id: string; name: string; arguments: string }
-  | { type: 'tool_result'; call_id: string; ok: boolean; output: string }
+  /** `arguments` is set when they were only known once the call finished (hosted tools). */
+  | { type: 'tool_result'; call_id: string; ok: boolean; output: string; arguments?: string }
   | { type: 'context'; tokens: number }
   | { type: 'user_request'; request: UserRequest }
   | { type: 'user_request_closed'; id: string; result: RequestResult }
