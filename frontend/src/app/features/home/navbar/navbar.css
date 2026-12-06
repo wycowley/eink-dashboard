@@ -1,7 +1,24 @@
 nav {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
+}
+.brand {
+  position: absolute;
+  left: 42px;
+  top: 0;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
 }
 ul {
   display: flex;
@@ -59,14 +76,31 @@ svg {
 .pop-out {
   animation: pop-in 200ms ease-in var(--out-delay) reverse both;
 }
+.brand-in {
+  animation: brand-in 260ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--brand-delay, 0ms) both;
+}
+.brand-out {
+  animation: brand-in 140ms ease-in reverse both;
+}
 @keyframes pop-in {
   from {
     opacity: 0;
     transform: translateX(-8px);
   }
 }
+@keyframes brand-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   @keyframes pop-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes brand-in {
     from {
       opacity: 0;
     }

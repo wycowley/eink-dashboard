@@ -1,6 +1,6 @@
 {
-  "name": "E-ink Dashboard",
-  "short_name": "Dashboard",
+  "name": "Slate",
+  "short_name": "Slate",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

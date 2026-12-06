@@ -35,9 +35,9 @@
 }
 h1 {
   margin: 0;
-  font-family: var(--font-title);
-  font-size: 32px;
-  font-weight: 500;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 .close {
   width: 40px;

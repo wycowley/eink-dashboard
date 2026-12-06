@@ -5,7 +5,7 @@
     [attr.aria-label]="open() ? 'Close menu' : 'Open menu'"
     [attr.aria-expanded]="open()"
     aria-controls="nav-items"
-    (click)="open() ? close() : open.set(true)"
+    (click)="toggle()"
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
       @if (open()) {
@@ -15,6 +15,16 @@
       }
     </svg>
   </button>
+  @if (!open()) {
+    <span
+      class="brand"
+      animate.enter="brand-in"
+      animate.leave="brand-out"
+      [style.--brand-delay.ms]="hasOpened() ? 240 : 0"
+    >
+      Slate
+    </span>
+  }
   <ul id="nav-items">
     @if (open()) {
       @for (item of items; track item.key; let i = $index) {

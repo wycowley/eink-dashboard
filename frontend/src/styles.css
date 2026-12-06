@@ -1,11 +1,9 @@
 /* App-wide design tokens. Add one only when a design decision calls for it. Admin has its own in features/admin/admin-theme.css. */
 
 @import '@fontsource-variable/plus-jakarta-sans';
-@import '@fontsource-variable/eb-garamond';
 
 :root {
   --font-body: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
-  --font-title: 'EB Garamond Variable', Georgia, serif;
 
   --bg: #f7f6f5;
   --surface: #ffffff;

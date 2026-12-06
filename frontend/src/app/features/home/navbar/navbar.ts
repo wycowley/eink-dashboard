@@ -54,10 +54,20 @@ const ITEMS: NavItem[] = [
 export class Navbar {
   protected readonly items = ITEMS;
   protected readonly open = signal(false);
+  protected readonly hasOpened = signal(false);
   /** The section currently shown, highlighted in the menu. */
   readonly active = input<NavSection | null>(null);
   readonly select = output<NavSection>();
   readonly closed = output<void>();
+
+  protected toggle(): void {
+    if (this.open()) {
+      this.close();
+    } else {
+      this.hasOpened.set(true);
+      this.open.set(true);
+    }
+  }
 
   protected close(): void {
     if (!this.open()) return;

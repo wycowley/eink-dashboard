@@ -64,9 +64,8 @@ p {
 }
 .text h3 {
   margin: 4px 0 0;
-  font-family: var(--font-title);
-  font-size: 19px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
 }
 .text strong {
   font-weight: 650;
@@ -185,9 +184,9 @@ button.tool {
 h2 {
   margin: 0 0 10px;
   padding-left: 8px;
-  font-family: var(--font-title);
-  font-size: 28px;
-  font-weight: 500;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 /* --- thread header ------------------------------------------------------- */

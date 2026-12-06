@@ -22,13 +22,14 @@
   color: var(--muted);
 }
 .value {
-  font-family: var(--font-title);
-  font-size: 48px;
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
 }
 .value.small {
-  font-size: 32px;
+  font-size: 26px;
 }
 .sub {
   font-size: 13px;
