@@ -13,7 +13,7 @@ In dev, `ng serve` proxies `/api` and `/render` to the backend using [proxy.conf
 
 ## Routes
 
-- `/`: the user-facing app: the display preview, the prompt, and a panel per navbar section (agent, screens, widgets, state, automations, tools, connections). "Edit layout" (on the preview or a screen row) swaps the preview for the layout editor and opens the widget catalog beside it.
+- `/`: the user-facing app: the display preview, the prompt, and a panel per navbar section (agent, screens, widgets, state, automations, tools, connections). "Edit layout" (on the preview or a screen row) swaps the preview for the layout editor and opens the widget catalog beside it. At 720px and below (`MOBILE_QUERY` in home.ts) it shows one view at a time, picked from a bottom tab bar (Agent, Display, Connections, More), opens on the agent, and hides layout editing.
 - `/admin`: a developer debug page, lazy-loaded. Live tables of state, automations, tools, connections and namespaces (click a row for its raw JSON, auto-refreshes every 3s), plus a request console for sending any request to `/api`.
 
 ## Layout

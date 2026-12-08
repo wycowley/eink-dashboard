@@ -239,6 +239,88 @@
     0 0 0 2px var(--accent);
 }
 
+/* --- mobile: one view at a time, tabs along the bottom --------------------- */
+
+:host(.mobile) {
+  --topbar-h: calc(52px + env(safe-area-inset-top));
+  /* The tab bar: 48px tabs, 6px padding each side, 1px border. */
+  --tabbar-h: calc(61px + env(safe-area-inset-bottom));
+  /* The prompt at one line: 12px padding each side, 1.5 × 16px. */
+  --prompt-base: 48px;
+}
+.topbar {
+  position: fixed;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  padding: env(safe-area-inset-top) 20px 0;
+  background: var(--bg);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.tabbar {
+  position: fixed;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+:host(.mobile) .profile {
+  z-index: 3;
+  top: calc(env(safe-area-inset-top) + 8px);
+  right: 10px;
+}
+:host(.mobile) .panel {
+  top: var(--topbar-h);
+  bottom: var(--tabbar-h);
+  left: 0;
+  right: 0;
+  width: auto;
+  padding: 4px 16px 20px;
+}
+:host(.mobile) .panel.agent {
+  bottom: calc(var(--tabbar-h) + 20px + var(--prompt-base) + var(--prompt-extra, 0px));
+  padding-bottom: 0;
+}
+:host(.mobile) .stage {
+  transition: none;
+  gap: 20px;
+  padding: calc(var(--topbar-h) + 12px) 16px calc(var(--tabbar-h) + 20px);
+}
+/* Only the prompt stays, and only for the agent. */
+:host(.mobile.panel-open) .stage > :not(.prompt),
+:host(.mobile.panel-open:not(.agent-open)) .prompt {
+  display: none;
+}
+:host(.mobile.agent-open) .prompt {
+  position: fixed;
+  z-index: 2;
+  top: auto;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--tabbar-h) + 10px);
+  width: auto;
+  margin-top: 0;
+}
+/* Layout editing needs drag and drop; on a phone the agent does it. */
+:host(.mobile) .edit,
+:host(.mobile) .new {
+  display: none;
+}
+.fade-in {
+  animation: fade-in 300ms ease both;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .rise-in {
   animation: rise-in 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }

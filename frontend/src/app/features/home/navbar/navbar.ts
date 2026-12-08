@@ -1,4 +1,4 @@
-import { Component, input, output, signal } from '@angular/core';
+import { Component, computed, input, output, signal } from '@angular/core';
 
 export type NavSection =
   'agent' | 'screens' | 'widgets' | 'state' | 'automations' | 'tools' | 'connections';
@@ -44,10 +44,19 @@ const ITEMS: NavItem[] = [
   },
 ];
 
-/** The menu button; opening it brings the sections in one by one. */
+/** Phones get these as tabs, and the rest under "More". */
+const TABS: NavSection[] = ['agent', 'connections'];
+
+const DISPLAY_ICON = 'M3 6h18v11H3z M7 20h10';
+const MORE_ICON = 'M4 7h16 M4 12h16 M4 17h16';
+
+/**
+ * Desktop: the menu button; opening it brings the sections in one by one.
+ * Mobile: a bottom tab bar, where no section (null) means the display.
+ */
 @Component({
   selector: 'app-navbar',
-  host: { '(document:keydown.escape)': 'close()' },
+  host: { '[class.mobile]': 'mobile()', '(document:keydown.escape)': 'close()' },
   templateUrl: './navbar.html',
   styleUrl: './navbar.css',
 })
@@ -57,8 +66,33 @@ export class Navbar {
   protected readonly hasOpened = signal(false);
   /** The section currently shown, highlighted in the menu. */
   readonly active = input<NavSection | null>(null);
-  readonly select = output<NavSection>();
+  readonly mobile = input(false);
+  readonly select = output<NavSection | null>();
   readonly closed = output<void>();
+
+  protected readonly moreOpen = signal(false);
+
+  protected readonly tabs = computed(() => {
+    const active = this.active();
+    const item = (key: NavSection) => ITEMS.find((i) => i.key === key)!;
+    const more = active !== null && !TABS.includes(active);
+    return [
+      { ...item('agent'), active: active === 'agent' },
+      { key: null, label: 'Display', icon: DISPLAY_ICON, active: active === null },
+      { ...item('connections'), active: active === 'connections' },
+      { key: 'more' as const, label: 'More', icon: MORE_ICON, active: more || this.moreOpen() },
+    ];
+  });
+
+  protected readonly moreItems = computed(() =>
+    ITEMS.filter((i) => !TABS.includes(i.key)).map((i) => ({ ...i, active: i.key === this.active() })),
+  );
+
+  protected pick(key: NavSection | null | 'more'): void {
+    if (key === 'more') return this.moreOpen.update((open) => !open);
+    this.moreOpen.set(false);
+    this.select.emit(key);
+  }
 
   protected toggle(): void {
     if (this.open()) {
@@ -70,6 +104,7 @@ export class Navbar {
   }
 
   protected close(): void {
+    this.moreOpen.set(false);
     if (!this.open()) return;
     this.open.set(false);
     this.closed.emit();

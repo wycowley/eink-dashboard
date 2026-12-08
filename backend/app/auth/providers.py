@@ -62,6 +62,10 @@ GOOGLE = OAuthProvider(
             ("https://www.googleapis.com/auth/calendar.readonly",),
             "Read Google Calendar events and calendars (Calendar API v3, www.googleapis.com/calendar/v3).",
         ),
+        "calendar_edit": Access(
+            ("https://www.googleapis.com/auth/calendar.events",),
+            "Create, change and delete Google Calendar events (Calendar API v3, www.googleapis.com/calendar/v3).",
+        ),
         "gmail": Access(
             ("https://www.googleapis.com/auth/gmail.readonly",),
             "Read Gmail messages and labels (Gmail API v1, gmail.googleapis.com/gmail/v1).",
@@ -69,6 +73,10 @@ GOOGLE = OAuthProvider(
         "tasks": Access(
             ("https://www.googleapis.com/auth/tasks.readonly",),
             "Read Google Tasks lists and tasks (Tasks API v1, tasks.googleapis.com/tasks/v1).",
+        ),
+        "tasks_edit": Access(
+            ("https://www.googleapis.com/auth/tasks",),
+            "Create, change, complete and delete Google Tasks (Tasks API v1, tasks.googleapis.com/tasks/v1).",
         ),
         "drive": Access(
             ("https://www.googleapis.com/auth/drive.readonly",),

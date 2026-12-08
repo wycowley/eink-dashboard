@@ -92,7 +92,10 @@ async def _list_integrations(ctx: ToolContext, data: NoInput) -> dict[str, Any]:
         "connections": [
             c.model_dump(
                 mode="json",
-                include={"id", "display_name", "type", "status", "last_error", "secret_names", "scopes"},
+                include={
+                    "id", "display_name", "type", "status", "last_error", "secret_names",
+                    "allowed_hosts", "scopes",
+                },
             )
             for c in all_connections
         ],
@@ -171,7 +174,8 @@ INTEGRATION_TOOLS = [
         description=(
             "List the user's services (kind, connection, tool count; tool names too, except "
             "for MCP servers, which you search for directly) and their connections "
-            "(status, error, which secrets are stored, and for a sign-in its scopes). Never shows secret values."
+            "(status, error, which secrets are stored, the hosts they may be sent to, and for "
+            "a sign-in its scopes). Never shows secret values."
         ),
         input_model=NoInput,
         handler=_list_integrations,

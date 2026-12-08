@@ -99,14 +99,16 @@ class CreateCodeToolInput(_Code):
     )
 
 
-async def _test_code(ctx: ToolContext, data: TestCodeInput) -> dict[str, Any]:
+async def _run_once(ctx: ToolContext, data: TestCodeInput) -> tuple[ToolCreate, DraftRun] | str:
+    """Runs the code, asking first if it reaches the network. The run, or the answer to
+    a card that wasn't approved."""
     draft = data.tool(name="draft", description="", namespace_id="")
     await service.check_definition(ctx.db, draft)
     snapshot = ToolSnapshot.of(draft)
     if not ctx.drafts.allows(snapshot, data.inputs):
         answer = await ask(ctx, await approvals.draft_request(ctx.db, snapshot, data.inputs))
         if answer != "approved":
-            return {"result": answer}
+            return answer
         ctx.drafts.allow(snapshot, data.inputs)
     run = await run_draft(
         ctx.db,
@@ -116,7 +118,10 @@ async def _test_code(ctx: ToolContext, data: TestCodeInput) -> dict[str, Any]:
         secrets=draft.secrets,
         connection_id=draft.connection_id,
     )
-    ctx.drafts.tests[snapshot.fingerprint()] = _test(draft, data.inputs, run)
+    return draft, run
+
+
+def _described(run: DraftRun) -> dict[str, Any]:
     result: dict[str, Any] = {
         "ok": run.ok,
         "requests": [
@@ -125,12 +130,29 @@ async def _test_code(ctx: ToolContext, data: TestCodeInput) -> dict[str, Any]:
         ],
     }
     if run.ok:
-        result |= {"output": preview(run.output), "output_schema": infer_schema(run.output)}
+        result["output"] = preview(run.output)
     else:
         result["error"] = run.error
     if run.logs:
         result["printed"] = preview(run.logs)
     return result
+
+
+async def _test_code(ctx: ToolContext, data: TestCodeInput) -> dict[str, Any]:
+    ran = await _run_once(ctx, data)
+    if isinstance(ran, str):
+        return {"result": ran}
+    draft, run = ran
+    ctx.drafts.tests[ToolSnapshot.of(draft).fingerprint()] = _test(draft, data.inputs, run)
+    result = _described(run)
+    if run.ok:
+        result["output_schema"] = infer_schema(run.output)
+    return result
+
+
+async def _run_code(ctx: ToolContext, data: TestCodeInput) -> dict[str, Any]:
+    ran = await _run_once(ctx, data)
+    return {"result": ran} if isinstance(ran, str) else _described(ran[1])
 
 
 def _test(draft: ToolCreate, inputs: dict[str, Any], run: DraftRun) -> ToolTest:
@@ -227,3 +249,16 @@ CODE_TOOLS = [
         handler=_create,
     ),
 ]
+
+RUN_CODE = AgentTool(
+    name="run_code",
+    description=(
+        "Run Python once to work something out, e.g. a calculation, date math or reshaping "
+        "state; nothing is saved (to save a tool, use the integrations skill). Code without "
+        "hosts runs right away; the user approves code that reaches the network. Returns ok, "
+        "the output or the error, each request it made, and what it printed; or result: "
+        "declined or timed_out."
+    ),
+    input_model=TestCodeInput,
+    handler=_run_code,
+)

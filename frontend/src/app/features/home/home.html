@@ -1,11 +1,22 @@
 @if (display.status()) {
-  <app-navbar
-    class="navbar"
-    animate.enter="rise-in"
-    [active]="section()"
-    (select)="openSection($event)"
-    (closed)="setSection(null)"
-  />
+  @if (mobile()) {
+    <header class="topbar" animate.enter="fade-in">Slate</header>
+    <app-navbar
+      class="tabbar"
+      animate.enter="fade-in"
+      [mobile]="true"
+      [active]="section()"
+      (select)="openSection($event)"
+    />
+  } @else {
+    <app-navbar
+      class="navbar"
+      animate.enter="rise-in"
+      [active]="section()"
+      (select)="openSection($event)"
+      (closed)="setSection(null)"
+    />
+  }
 }
 @if (display.status()) {
   <button
@@ -45,7 +56,7 @@
 } @else if (section() === 'connections') {
   <app-connections-panel class="panel" animate.enter="slide-in" animate.leave="slide-out" />
 }
-@if (section()) {
+@if (section() && !mobile()) {
   <div
     class="resizer"
     animate.enter="slide-in"
@@ -108,7 +119,7 @@
       <button type="button" class="new" (click)="newScreen()">Make one yourself</button>
     </div>
   }
-  @if (section() === 'agent') {
+  @if (section() === 'agent' && !mobile()) {
     <!-- Holds the prompt's place so the preview doesn't move. -->
     <div #slot class="prompt-slot"></div>
   }

@@ -318,3 +318,10 @@ async def test_tools_only_get_the_access_token(db, server):
                 config={"source": EVENTS, "hosts": ["evil.test"]},
             ),
         )
+
+
+def test_google_read_access_doesnt_cover_editing():
+    google = providers.GOOGLE
+    read = google.scopes_for(["calendar", "tasks"])
+    assert google.access_granted(read) == ["calendar", "tasks"]
+    assert set(google.scopes_for(["calendar_edit", "tasks_edit"])).isdisjoint(read)

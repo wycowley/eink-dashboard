@@ -83,13 +83,13 @@ async def tool_request(
 async def draft_request(
     db: Database, snapshot: ToolSnapshot, inputs: dict[str, Any]
 ) -> ApprovalRequest:
-    """The card asking to test code that isn't saved."""
+    """The card asking to run code that isn't saved."""
     once = any(m != "GET" for m in snapshot.methods)
     rows = await _rows(db, snapshot)
     rows["Inputs"] = _literal(inputs)
     return ApprovalRequest(
         id=new_id(),
-        title="Test new code once?" if once else "Test new code?",
+        title="Run code once?" if once else "Run code?",
         summary=(
             "It runs one time with this access."
             if once
@@ -98,7 +98,7 @@ async def draft_request(
         ),
         details=[ApprovalDetail(label=k, value=v) for k, v in rows.items()],
         warning=_warning(snapshot),
-        approve_label="Run test",
+        approve_label="Run",
         review=CodeReview(lines=_lines(None, snapshot.source)),
     )
 
@@ -200,6 +200,34 @@ async def automation_request(
             snapshot=snapshot,
             lines=_lines(None, tool_snapshot.source),
         ),
+    )
+
+
+TRANSFORM_TOOL = "llm_transform"
+
+
+def transform_request(data: AutomationCreate) -> ApprovalRequest | None:
+    """The card asking to create an automation that runs an LLM prompt. None for other tools."""
+    if data.tool != TRANSFORM_TOOL:
+        return None
+    inputs = data.inputs
+    when = _when(data.schedule)
+    rows = {"When": when, "Prompt": _plain(str(inputs.get("prompt", "")))}
+    reads = sorted(flows.state_keys(inputs.get("data")))
+    rows["Reads"] = ", ".join(_plain(k) for k in reads) or (
+        _literal(inputs["data"]) if inputs.get("data") is not None else "Nothing"
+    )
+    if inputs.get("fields"):
+        rows["Fills in"] = ", ".join(_plain(k) for k in inputs["fields"])
+    if inputs.get("max_chars"):
+        rows["At most"] = f"{inputs['max_chars']} characters"
+    rows["Writes"] = _plain(data.output_key)
+    return ApprovalRequest(
+        id=new_id(),
+        title=f"Create the automation {_literal(data.name)}?",
+        summary=f"{when}, an AI follows this prompt and saves the result to your dashboard.",
+        details=[ApprovalDetail(label=k, value=v) for k, v in rows.items()],
+        approve_label="Create",
     )
 
 

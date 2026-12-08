@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -29,6 +30,8 @@ const MAX_WIDTH = 800;
 /** Matches `.panel` left and `.resizer` offset in home.css. */
 const PANEL_LEFT = 20;
 const HANDLE_GAP = 4;
+/** Matches the breakpoint in home.css. */
+const MOBILE_QUERY = '(max-width: 720px)';
 
 function loadWidth(): number | null {
   const saved = Number(localStorage.getItem(WIDTH_KEY));
@@ -65,6 +68,7 @@ function saveWidth(width: number | null): void {
     '[style.--prompt-extra.px]': 'promptExtra()',
     '[style.--panel-width.px]': 'panelWidth()',
     '[class.resizing]': 'drag() !== null',
+    '[class.mobile]': 'mobile()',
     '(window:resize)': 'measureSlot()',
   },
   templateUrl: './home.html',
@@ -76,7 +80,10 @@ export class Home {
   protected readonly layout = inject(LayoutStore);
   private readonly injector = inject(Injector);
 
-  protected readonly section = signal<NavSection | null>(null);
+  /** Phones show one thing at a time: a panel or the display, picked from the tab bar. */
+  protected readonly mobile = signal(matchMedia(MOBILE_QUERY).matches);
+  /** Phones open on the agent; the display is a tab away. */
+  protected readonly section = signal<NavSection | null>(this.mobile() ? 'agent' : null);
   protected readonly settingsOpen = signal(false);
   /** A catalog widget is over the preview. */
   protected readonly dropping = signal(false);
@@ -102,7 +109,15 @@ export class Home {
     })),
   );
 
-  protected openSection(section: NavSection): void {
+  constructor() {
+    const query = matchMedia(MOBILE_QUERY);
+    const onChange = () => this.mobile.set(query.matches);
+    query.addEventListener('change', onChange);
+    inject(DestroyRef).onDestroy(() => query.removeEventListener('change', onChange));
+  }
+
+  protected openSection(section: NavSection | null): void {
+    if (this.mobile()) return this.setSection(section);
     this.setSection(section !== this.section() ? section : null);
   }
 
@@ -178,7 +193,7 @@ export class Home {
 
   protected setSection(section: NavSection | null): void {
     const moves = (section === 'agent') !== (this.section() === 'agent');
-    if (!moves) return this.section.set(section);
+    if (!moves || this.mobile()) return this.section.set(section);
     const prompt = this.prompt()?.nativeElement.getBoundingClientRect();
     if (section === 'agent' && prompt) {
       const extra = this.promptExtra();

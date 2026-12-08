@@ -809,7 +809,7 @@ async def test_skill_tools_are_locked_until_loaded(db):
 
     assert (results[0]["ok"], results[0]["output"]) == (False, "no tool named 'create_automation'")
     assert results[1]["ok"] and "llm_transform" in results[1]["output"]
-    assert _names(llm.calls[1]) == ["read_state", "load_skill"]
+    assert _names(llm.calls[1]) == ["read_state", "run_code", "load_skill"]
     assert {"create_automation", "list_automations"} <= set(_names(llm.calls[2]))
 
     # Reopened later: still loaded.

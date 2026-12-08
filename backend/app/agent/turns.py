@@ -26,6 +26,7 @@ from app.services.journal import Journal
 from .loop import run_turn
 from .skills import LOAD_SKILL
 from .tools import READ_TOOLS, AgentTool, ToolContext
+from .tools.code import RUN_CODE
 from .user_tools import load_user_tools
 
 log = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ log = logging.getLogger(__name__)
 TITLE_CHARS = 60
 
 # Always available, in every thread. Skills add their own tools once loaded.
-BASE_TOOLS: list[AgentTool] = [*READ_TOOLS, LOAD_SKILL]
+BASE_TOOLS: list[AgentTool] = [*READ_TOOLS, RUN_CODE, LOAD_SKILL]
 
 
 class TurnInProgress(Exception):

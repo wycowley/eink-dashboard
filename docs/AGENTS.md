@@ -62,7 +62,7 @@ An agent tool can pause the turn to show a card in the chat with `ctx.ask_user(r
 | Kind       | Card                                                    | Results                             | Used by                               |
 | ---------- | ------------------------------------------------------- | ----------------------------------- | ------------------------------------- |
 | `secret`   | secure key input, the hosts it may be sent to           | `saved`, `approved` (hosts only)    | `request_api_key`                     |
-| `approval` | title, summary, detail rows, optional warning, optional code to review (approving it records [the approval](BACKEND.md#approvals)); Approve / Decline | `approved`, `declined`     | `connect_mcp_server`, code tools, their automations and calls |
+| `approval` | title, summary, detail rows, optional warning, optional code to review (approving it records [the approval](BACKEND.md#approvals)); Approve / Decline | `approved`, `declined`     | `connect_mcp_server`, code tools, their automations and calls, `llm_transform` automations (on create or when the prompt changes; records nothing) |
 | `sign_in`  | opens the provider's page in a new tab; closed by `/oauth/callback` | `approved` (signed in), `declined` (refused on the provider's site) | `connect_mcp_server` |
 
 Every kind can also end `cancelled` (a skipped key) or `timed_out`.
@@ -106,6 +106,7 @@ A few tools aren't data operations at all:
 | Tool                               | What it does                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------- |
 | `load_skill(name)`                 | Returns the skill's guide and adds its tools to the next request                      |
+| `run_code(source, hosts, inputs, …)` | Runs Python once without saving it; same sandbox and approval as `test_code` (no card unless it has hosts). For one-off calculations |
 | `request_api_key(service, secret_name, hosts, …)` | UI action: the chat shows a secure input and the turn waits. The model gets back `saved`, `approved`, `cancelled`, `timed_out` or `already_set` ([details](AUTHENTICATION.md#entering-an-api-key)) |
 | `start_oauth(provider, access)`    | UI action: sign-in card for one of the project's providers. The model gets back the connection, the access allowed, and how to use the token ([details](AUTHENTICATION.md#oauth-providers)) |
 
@@ -115,7 +116,7 @@ A skill is a markdown guide plus a list of agent tools, both in `agent/skills/`.
 
 A skill holds everything about its subject, reads and edits, so the tools sent on every request stay few. The model can't edit before it has read the guide.
 
-- **Always available:** `load_skill`, `tool_search` (user tools), `show_on_display` and `read_state`. Nothing else: list and get tools for automations, tools, widgets and screens live in their skills.
+- **Always available:** `load_skill`, `tool_search` (user tools), `show_on_display`, `read_state` and `run_code`. Nothing else: list and get tools for automations, tools, widgets and screens live in their skills.
 - There is no tool that lists every user tool: that would undo what tool search is for. Skills find tools through `tool_search` like any other request. `llm_transform`, hidden from search, is described in the `automations` guide.
 - **On `load_skill`:** the guide comes back as the tool result, so it stays in the thread history. The skill's tools are added from the next step of the same turn.
 - **Loaded skills stay loaded** for the rest of the thread and when it is reopened. They aren't stored separately: a thread's loaded skills are the `load_skill` calls in its history, and the loop rebuilds the tool list from them every step.

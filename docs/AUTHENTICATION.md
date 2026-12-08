@@ -120,7 +120,7 @@ Used on every OAuth sign-in:
 
 The project owns one OAuth app per provider (only Google so far). Each one registers the relay URL. Users never create their own OAuth credentials.
 
-- **Providers are defined in code** (`auth/providers.py`), not SQLite: endpoints, the access the agent can ask for (by name, e.g. `calendar` → `calendar.readonly`), the API hosts the token may go to, PKCE, and extra sign-in parameters. Adding one means registering an app first, so the agent can never add or change a provider.
+- **Providers are defined in code** (`auth/providers.py`), not SQLite: endpoints, the access the agent can ask for (by name, e.g. `calendar` → `calendar.readonly`, `calendar_edit` → `calendar.events`), the API hosts the token may go to, PKCE, and extra sign-in parameters. Adding one means registering an app first, so the agent can never add or change a provider.
 - **Client ids and secrets are settings**, by provider id: `EINK_OAUTH_CLIENTS='{"google": {"client_id": "…", "client_secret": "…"}}'` in the Pi's `backend/.env`. A provider without one shows as unavailable to the agent.
 - **One connection per provider** (type `oauth`, `provider` = its id), named after the account (`Google (me@gmail.com)`). Its `scopes` are what the provider says it granted, and its `allowed_hosts` are the provider's API hosts.
 - **Tokens** are one secret, `oauth_tokens` (access token, refresh token, absolute expiry). Tools never see it: a tool on an `oauth` connection may only list the secret `access_token`, which the executor fills with a current token, refreshing it first (one refresh at a time per connection) if it expires within a minute.

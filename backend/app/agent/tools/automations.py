@@ -77,7 +77,7 @@ async def _create(ctx: ToolContext, data: CreateAutomationInput) -> dict[str, An
     await service.check_tool_exists(ctx.db, create_data.tool)
     await service.check_no_cycle(ctx.db, create_data, replacing=None)
     automation_id = new_id()
-    answer = await _approve(ctx, automation_id, create_data)
+    answer = await _approve(ctx, automation_id, create_data, new=True)
     if answer != "approved":
         return {"result": answer}
     should_run = await _should_run_now(ctx, data)
@@ -96,12 +96,14 @@ async def _create(ctx: ToolContext, data: CreateAutomationInput) -> dict[str, An
 
 
 async def _update(ctx: ToolContext, data: UpdateAutomationInput) -> dict[str, Any]:
-    changed = service.patched(await service.get(ctx.db, data.id), data.changes)
+    current = await service.get(ctx.db, data.id)
+    changed = service.patched(current, data.changes)
     await service.check_tool_exists(ctx.db, changed.tool)
     await service.check_no_cycle(ctx.db, changed, replacing=data.id)
     # Pausing never asks.
     if changed.enabled:
-        answer = await _approve(ctx, data.id, changed)
+        new_prompt = (current.tool, current.inputs) != (changed.tool, changed.inputs)
+        answer = await _approve(ctx, data.id, changed, new=new_prompt)
         if answer != "approved":
             return {"result": answer}
     automation = await service.update(
@@ -126,9 +128,14 @@ async def _request_approval(ctx: ToolContext, data: IdInput) -> dict[str, Any]:
     return {"result": "approved"} | waiting
 
 
-async def _approve(ctx: ToolContext, automation_id: str, data: AutomationCreate) -> str:
-    """"approved" if it may run, asking the user if it needs their approval."""
+async def _approve(
+    ctx: ToolContext, automation_id: str, data: AutomationCreate, *, new: bool = False
+) -> str:
+    """"approved" if it may run, asking the user if it needs their approval. `new`: it is
+    being created, or its tool or inputs change."""
     request = await approvals.automation_request(ctx.db, automation_id, data)
+    if request is None and new:
+        request = approvals.transform_request(data)
     return "approved" if request is None else await ask(ctx, request)
 
 
@@ -183,8 +190,8 @@ AUTOMATION_TOOLS = [
         description=(
             "Create an automation. By default, runs enabled interval/cron automations (and "
             "on_change ones when watched state exists) right away and returns output_key and "
-            "value (pass run_now: false to skip). The user approves one that runs a code tool "
-            "with network access first; result: declined or timed_out if they don't."
+            "value (pass run_now: false to skip). The user approves one that runs llm_transform "
+            "or a code tool with network access first; result: declined or timed_out if they don't."
         ),
         input_model=CreateAutomationInput,
         handler=_create,

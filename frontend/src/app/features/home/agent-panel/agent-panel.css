@@ -311,6 +311,12 @@ h2 {
     transform: translateY(8px);
   }
 }
+@media (max-width: 720px) {
+  .scroller {
+    margin: 0 -16px;
+    padding: 0 16px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .fade-up,
   .thinking i,

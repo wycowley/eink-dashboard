@@ -46,7 +46,8 @@ SKILLS = {
             summary=(
                 "connect a new service or API (API key, signing in to Google, or an MCP "
                 "server), see or fix the user's connections and tools, "
-                "replace a key, or write code for a new tool"
+                "replace a key, write code for a new tool, or call a connected service's "
+                "API with run_code to answer a question"
             ),
             tools=INTEGRATION_TOOLS,
             hosted_tools=({"type": "web_search"},),

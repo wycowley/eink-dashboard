@@ -26,6 +26,14 @@ Prefer a service's official remote MCP server over hand-written tools: it brings
 2. `connect_mcp_server`. The user approves, then signs in on the service's site if needed. On `connected`, its tools are saved: find them with tool search and run one with `test_tool`. Reconnecting the same URL refreshes the tool list and never asks for approval twice.
 3. `declined`: don't ask again in this conversation. `cancelled`, `timed_out`: they can ask again any time. `needs_sign_in`: they must open the web app to sign in. `failed`: say so plainly; fall back to an API-key code tool if the service has one.
 
+## Answering a one-off question
+
+When the user only wants an answer that a connected service has but no tool returns (e.g. whether an assignment was submitted):
+
+1. Find its connection in `list_integrations`: its `id`, `secret_names` and `allowed_hosts` (the only hosts its secrets can go to).
+2. Find the endpoint in the API's docs, then call it once with `run_code` with that connection.
+3. Answer. Don't save a tool or set up automations unless they want it on the display.
+
 ## How to work
 
 1. **Look first.** `list_integrations`; reuse a tool or connection that fits.

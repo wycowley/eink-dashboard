@@ -1,51 +1,89 @@
-<nav aria-label="Main">
-  <button
-    type="button"
-    class="item toggle"
-    [attr.aria-label]="open() ? 'Close menu' : 'Open menu'"
-    [attr.aria-expanded]="open()"
-    aria-controls="nav-items"
-    (click)="toggle()"
-  >
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      @if (open()) {
-        <path d="M6 6l12 12M18 6L6 18" />
-      } @else {
-        <path d="M4 7h16M4 12h16M4 17h16" />
-      }
-    </svg>
-  </button>
-  @if (!open()) {
-    <span
-      class="brand"
-      animate.enter="brand-in"
-      animate.leave="brand-out"
-      [style.--brand-delay.ms]="hasOpened() ? 240 : 0"
-    >
-      Slate
-    </span>
-  }
-  <ul id="nav-items">
-    @if (open()) {
-      @for (item of items; track item.key; let i = $index) {
-        <li
-          animate.enter="pop-in"
-          animate.leave="pop-out"
-          [style.--in-delay.ms]="i * 60"
-          [style.--out-delay.ms]="(items.length - 1 - i) * 30"
-        >
+@if (mobile()) {
+  @if (moreOpen()) {
+    <div class="scrim" animate.enter="fade-in" animate.leave="fade-out" (click)="moreOpen.set(false)"></div>
+    <ul class="sheet" id="nav-more" animate.enter="sheet-in" animate.leave="sheet-out">
+      @for (item of moreItems(); track item.key) {
+        <li>
           <button
             type="button"
-            class="item"
-            [class.active]="item.key === active()"
-            [attr.aria-current]="item.key === active() ? 'page' : null"
-            (click)="select.emit(item.key)"
+            class="sheet-item"
+            [class.active]="item.active"
+            [attr.aria-current]="item.active ? 'page' : null"
+            (click)="pick(item.key)"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
             {{ item.label }}
           </button>
         </li>
       }
+    </ul>
+  }
+  <nav class="tabs" aria-label="Main">
+    @for (tab of tabs(); track tab.label) {
+      <button
+        type="button"
+        class="tab"
+        [class.active]="tab.active"
+        [attr.aria-current]="tab.active && tab.key !== 'more' ? 'page' : null"
+        [attr.aria-expanded]="tab.key === 'more' ? moreOpen() : null"
+        [attr.aria-controls]="tab.key === 'more' ? 'nav-more' : null"
+        (click)="pick(tab.key)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="tab.icon" /></svg>
+        <span>{{ tab.label }}</span>
+      </button>
     }
-  </ul>
-</nav>
+  </nav>
+} @else {
+  <nav aria-label="Main">
+    <button
+      type="button"
+      class="item toggle"
+      [attr.aria-label]="open() ? 'Close menu' : 'Open menu'"
+      [attr.aria-expanded]="open()"
+      aria-controls="nav-items"
+      (click)="toggle()"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        @if (open()) {
+          <path d="M6 6l12 12M18 6L6 18" />
+        } @else {
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        }
+      </svg>
+    </button>
+    @if (!open()) {
+      <span
+        class="brand"
+        animate.enter="brand-in"
+        animate.leave="brand-out"
+        [style.--brand-delay.ms]="hasOpened() ? 240 : 0"
+      >
+        Slate
+      </span>
+    }
+    <ul id="nav-items">
+      @if (open()) {
+        @for (item of items; track item.key; let i = $index) {
+          <li
+            animate.enter="pop-in"
+            animate.leave="pop-out"
+            [style.--in-delay.ms]="i * 60"
+            [style.--out-delay.ms]="(items.length - 1 - i) * 30"
+          >
+            <button
+              type="button"
+              class="item"
+              [class.active]="item.key === active()"
+              [attr.aria-current]="item.key === active() ? 'page' : null"
+              (click)="select.emit(item.key)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
+              {{ item.label }}
+            </button>
+          </li>
+        }
+      }
+    </ul>
+  </nav>
+}

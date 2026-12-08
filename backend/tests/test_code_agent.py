@@ -9,6 +9,7 @@ from app.agent.calls import call_user_tool
 from app.agent.drafts import Drafts
 from app.agent.tools import ToolContext
 from app.agent.tools.automations import AUTOMATION_TOOLS
+from app.agent.tools.code import RUN_CODE
 from app.agent.tools.integrations import INTEGRATION_TOOLS
 from app.agent.user_tools import load_user_tools
 from app.db import automations as automations_db
@@ -27,7 +28,7 @@ from app.services import approvals, automations
 from app.services import tools as tool_service
 from app.services.journal import Journal
 
-TOOLS = {t.name: t for t in [*INTEGRATION_TOOLS, *AUTOMATION_TOOLS]}
+TOOLS = {t.name: t for t in [*INTEGRATION_TOOLS, *AUTOMATION_TOOLS, RUN_CODE]}
 FETCH = (
     "async def run(inputs, ctx):\n"
     "    r = await ctx.fetch('https://api.x.test/', query={'q': str(inputs.get('q'))})\n"
@@ -161,7 +162,7 @@ async def test_approvals_dont_add_up_to_more_access(chat):
 async def test_changing_things_asks_every_time(chat):
     for _ in range(2):
         await chat("test_code", source=FETCH, hosts=["api.x.test"], methods=["POST", "GET"])
-    assert [c.title for c in chat.cards] == ["Test new code once?"] * 2
+    assert [c.title for c in chat.cards] == ["Run code once?"] * 2
     # And allows nothing afterwards.
     await chat("test_code", source=FETCH, hosts=["api.x.test"])
     assert len(chat.cards) == 3
@@ -704,3 +705,60 @@ async def test_a_tool_that_changes_while_its_card_is_open_says_so(chat, code_net
     with pytest.raises(executor.ToolError, match="changed while") as info:
         await call_user_tool(chat.db, "sender", {"q": "x"}, ask=ask)
     assert not isinstance(info.value, executor.NeedsApproval) and code_net.requests == []
+
+
+# --- llm_transform automations ---------------------------------------------------
+
+
+def _transform(**fields):
+    return {
+        "name": "Summary", "tool": "llm_transform", "output_key": "email.summary",
+        "schedule": {"kind": "interval", "every_seconds": 1800}, "run_now": False,
+        "inputs": {"prompt": "Summarize these emails.", "data": {"$state": "email.latest"}},
+    } | fields
+
+
+async def test_creating_a_transform_shows_its_prompt(chat):
+    out = await chat("create_automation", **_transform())
+    assert out["status"] == "active" and len(chat.cards) == 1
+    assert chat.row == {
+        "When": "Every 30 minutes",
+        "Prompt": "Summarize these emails.",
+        "Reads": "email.latest",
+        "Writes": "email.summary",
+    }
+
+
+async def test_a_declined_transform_isnt_created(chat):
+    chat.answer = "declined"
+    assert await chat("create_automation", **_transform()) == {"result": "declined"}
+    assert await automations_db.list_all(chat.db) == []
+
+
+async def test_changing_a_transforms_prompt_asks_and_renaming_doesnt(chat):
+    out = await chat("create_automation", **_transform())
+    await chat("update_automation", id=out["id"], changes={"name": "Inbox"})
+    assert len(chat.cards) == 1
+    inputs = {"prompt": "List the senders.", "data": {"$state": "email.latest"}}
+    chat.answer = "declined"
+    assert await chat("update_automation", id=out["id"], changes={"inputs": inputs}) == {"result": "declined"}
+    assert chat.row["Prompt"] == "List the senders."
+    assert (await automations_db.get(chat.db, out["id"])).inputs["prompt"] == "Summarize these emails."
+
+
+# --- run_code --------------------------------------------------------------------
+
+
+async def test_run_code_without_network_doesnt_ask(chat):
+    out = await chat("run_code", source="async def run(inputs, ctx):\n    return inputs['n'] * 2", inputs={"n": 21})
+    assert out["ok"] and out["output"] == "42" and "output_schema" not in out
+    assert chat.cards == [] and not [t for t in await tools.list_all(chat.db) if t.kind == "code"]
+
+
+async def test_run_code_with_network_asks(chat, code_net):
+    chat.answer = "declined"
+    assert await chat("run_code", source=FETCH, hosts=["api.x.test"]) == {"result": "declined"}
+    assert chat.cards[-1].title == "Run code?" and code_net.requests == []
+    chat.answer = "approved"
+    out = await chat("run_code", source=FETCH, hosts=["api.x.test"])
+    assert out["ok"] and len(code_net.requests) == 1
