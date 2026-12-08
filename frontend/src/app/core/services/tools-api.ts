@@ -18,6 +18,10 @@ export class ToolsApi {
     return this.api.post<Record<string, unknown>>(`/tools/${id}/test`, { inputs });
   }
 
+  delete(id: string) {
+    return this.api.delete(`/tools/${id}`);
+  }
+
   setConnection(id: string, connectionId: string | null) {
     return this.api.put<Tool>(`/tools/${id}/connection`, { connection_id: connectionId });
   }

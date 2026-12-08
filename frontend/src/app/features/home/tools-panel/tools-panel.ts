@@ -81,6 +81,8 @@ export class ToolsPanel {
   protected readonly store = inject(ToolsStore);
 
   protected readonly open = signal<string | null>(null);
+  /** The tool whose delete button is asking for a second click. */
+  protected readonly confirming = signal<string | null>(null);
   /** Groups the user opened or closed; the rest follow COLLAPSE_OVER. */
   private readonly expanded = signal<Record<string, boolean>>({});
 
@@ -89,6 +91,7 @@ export class ToolsPanel {
     if (!tools) return null;
     const connections = new Map(this.store.connections().map((c) => [c.id, c]));
     const results = this.store.results();
+    const removeErrors = this.store.removeErrors();
     const rows = tools.map((tool) => {
       const connection = tool.connection_id ? connections.get(tool.connection_id) : undefined;
       const provided = connection ? providedSecrets(connection) : [];
@@ -104,6 +107,9 @@ export class ToolsPanel {
           fieldOf(name, prop, required.has(name)),
         ),
         open: this.open() === tool.id,
+        deletable: tool.kind === 'code',
+        confirming: this.confirming() === tool.id,
+        removeError: removeErrors[tool.id] ?? null,
         trying: this.store.trying() === tool.id,
         output: result?.ok ? JSON.stringify(result.output, null, 2) : null,
         error: result && !result.ok ? result.error : null,

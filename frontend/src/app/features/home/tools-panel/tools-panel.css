@@ -42,3 +42,10 @@
   font-weight: 500;
   opacity: 0.7;
 }
+.remove {
+  opacity: 0;
+}
+.card:hover .remove,
+.card:focus-within .remove {
+  opacity: 1;
+}
