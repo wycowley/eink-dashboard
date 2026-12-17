@@ -8,6 +8,7 @@ from app.db import settings as settings_repo
 from app.db.database import now
 from app.main import create_app
 from app.models import AutomationCreate, QuietHours
+from app.runtime import clock
 from app.runtime.executor import run_automation
 from app.runtime.scheduler import Runner, is_due
 
@@ -120,3 +121,22 @@ async def test_failed_run_log_write_does_not_fail_the_run(db, monkeypatch):
     result = await run_automation(db, a)
     assert result.status == "error"  # the tool "nope" doesn't exist; the log failure is swallowed
     assert (await automations.get(db, a.id)).last_run_status == "error"
+
+
+def test_api_timezone_applies_and_persists(tmp_path):
+    settings = Settings(data_dir=tmp_path, scheduler_enabled=False)
+    try:
+        with TestClient(create_app(settings)) as client:
+            assert client.get("/api/settings/timezone").json()["timezone"] is None
+            body = client.put("/api/settings/timezone", json={"timezone": "Asia/Tokyo"}).json()
+            assert body["timezone"] == body["effective"] == "Asia/Tokyo"
+            assert body["now"].endswith("+09:00")
+            assert datetime.now().astimezone().utcoffset() == timedelta(hours=9)
+            assert client.put("/api/settings/timezone", json={"timezone": "Mars/Base"}).status_code == 422
+
+        clock.apply_timezone(None)
+        with TestClient(create_app(settings)) as client:
+            assert client.get("/api/settings/timezone").json()["now"].endswith("+09:00")
+            assert client.put("/api/settings/timezone", json={"timezone": None}).json()["timezone"] is None
+    finally:
+        clock.apply_timezone(None)

@@ -36,7 +36,7 @@ backend/
     - the `Runner` (`scheduler.py`): one run at a time per automation; when a state key changes (from a run or `PUT /api/state`), starts the `on_change` automations watching it.
     - the executor: resolves `{"$state": key}` and `{"$now": ...}` inputs, calls the tool with its secrets, writes the output to state, with a timeout.
     - `triggers.py`: the trigger graph and cycle check.
-    - `clock.py`: built-in `time.minute`, `time.hour`, `time.date` and `time.weekday` (0 = Monday) state in local time, written by the scheduler loop when the minute changes.
+    - `clock.py`: built-in `time.minute`, `time.hour`, `time.date` and `time.weekday` (0 = Monday) state in local time, written by the scheduler loop when the minute changes. Local time is the timezone picked in Settings (`PUT /api/settings/timezone`, else the system's), applied to the whole process through `TZ` at startup and on change.
 - **`llm/`** holds everything LLM-related:
     - `client.py`: the only code that calls LLM providers. A small `LLMProvider` interface; only OpenAI (Responses API) for now. Set with `EINK_LLM_PROVIDER` / `EINK_LLM_MODEL` (default `gpt-6-luna`). The API key is the `openai_api_key` secret on a connection.
     - `usage.py`: every provider call reports its tokens and duration here, tagged with its caller (agent turn or automation), and it writes them to `llm_calls` with a cost. `main.py` gives it the database and price table at startup.

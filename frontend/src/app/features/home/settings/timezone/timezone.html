@@ -1,0 +1,43 @@
+<div class="head">
+  <div>
+    <h2>Timezone</h2>
+    <p class="lede">
+      The display's clock, automations set for a time of day, and quiet hours all use this
+      timezone.
+    </p>
+  </div>
+</div>
+
+@if (vm(); as vm) {
+  <div class="card row">
+    <select
+      aria-label="Timezone"
+      [value]="vm.selected"
+      [disabled]="store.saving()"
+      (change)="choose($event)"
+    >
+      <option value="" [selected]="vm.selected === ''">{{ vm.systemLabel }}</option>
+      @for (z of vm.zones; track z.zone) {
+        <option [value]="z.zone" [selected]="z.zone === vm.selected">{{ z.label }}</option>
+      }
+    </select>
+    <p class="status">It's {{ vm.clock }} on the display.</p>
+  </div>
+  @if (vm.suggest; as zone) {
+    <button
+      type="button"
+      class="text-button"
+      [disabled]="store.saving()"
+      (click)="store.set(zone)"
+    >
+      Use this device's timezone ({{ place(zone) }})
+    </button>
+  }
+  @if (store.error(); as error) {
+    <p class="note error">{{ error }}</p>
+  }
+} @else if (store.error(); as error) {
+  <p class="note">{{ error }}</p>
+} @else {
+  <p class="note">Loading…</p>
+}

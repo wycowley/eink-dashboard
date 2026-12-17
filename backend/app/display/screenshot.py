@@ -5,6 +5,7 @@ One Chromium at most, started when first needed and closed when nothing uses it.
 
 import asyncio
 import io
+import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -154,7 +155,11 @@ async def keep_browser() -> AsyncGenerator[None, None]:
 @asynccontextmanager
 async def _open(html: str) -> AsyncGenerator[Page, None]:
     async with _shared.use() as browser:
-        page = await browser.new_page(viewport={"width": PANEL_WIDTH, "height": PANEL_HEIGHT})
+        page = await browser.new_page(
+            viewport={"width": PANEL_WIDTH, "height": PANEL_HEIGHT},
+            # Chromium may have started before the timezone changed.
+            timezone_id=os.environ.get("TZ", "").removeprefix(":") or None,
+        )
         try:
             try:
                 await page.set_content(html, wait_until="load", timeout=LOAD_TIMEOUT_MS)

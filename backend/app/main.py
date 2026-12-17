@@ -31,6 +31,7 @@ from app.api import (
 from app.agent.turns import TurnManager
 from app.auth.callbacks import OAuthCallbacks
 from app.config import Settings, get_settings
+from app.db import settings as settings_repo
 from app.db import threads as thread_repo
 from app.db.database import Database
 from app.display.driver import open_driver
@@ -38,6 +39,7 @@ from app.display.loop import Display
 from app.display.selection import Selector
 from app.inputs.knob import open_knob
 from app.llm import usage as llm_usage
+from app.runtime import clock
 from app.runtime.scheduler import Runner, scheduler_loop
 from app.services.sign_in import SignIns
 
@@ -56,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         app.state.settings = settings
         app.state.db = await Database.open(settings.db_path)
+        clock.apply_timezone(await settings_repo.timezone(app.state.db))
         app.state.selector = Selector(app.state.db)
         app.state.runner = Runner(
             app.state.db,

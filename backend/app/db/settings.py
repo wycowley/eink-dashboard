@@ -5,6 +5,7 @@ from app.models import QuietHours
 from .database import Database, from_json, now, to_json
 
 QUIET_HOURS = "quiet_hours"
+TIMEZONE = "timezone"
 
 
 async def get(db: Database, key: str):
@@ -28,3 +29,12 @@ async def quiet_hours(db: Database) -> QuietHours:
 
 async def set_quiet_hours(db: Database, value: QuietHours) -> None:
     await put(db, QUIET_HOURS, value.model_dump())
+
+
+async def timezone(db: Database) -> str | None:
+    """None when the system's timezone is used."""
+    return await get(db, TIMEZONE)
+
+
+async def set_timezone(db: Database, name: str | None) -> None:
+    await put(db, TIMEZONE, name)

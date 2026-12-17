@@ -2,6 +2,7 @@
 
 import re
 from datetime import datetime, time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import field_validator
 
@@ -38,3 +39,26 @@ class QuietHours(Model):
 class QuietHoursStatus(QuietHours):
     # Whether the window covers the server's local time now.
     active: bool = False
+
+
+class TimezoneSetting(Model):
+    # IANA name, e.g. "America/Denver"; None uses the system's timezone.
+    timezone: str | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def _known(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"{value!r} isn't a known timezone") from None
+        return value
+
+
+class TimezoneStatus(TimezoneSetting):
+    # The timezone in effect, when its name is known.
+    effective: str | None = None
+    # Local time now, ISO 8601 with offset.
+    now: str

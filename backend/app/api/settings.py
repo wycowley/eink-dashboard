@@ -5,7 +5,8 @@ from datetime import datetime
 from fastapi import APIRouter
 
 from app.db import settings
-from app.models import QuietHours, QuietHoursStatus
+from app.models import QuietHours, QuietHoursStatus, TimezoneSetting, TimezoneStatus
+from app.runtime import clock
 
 from .deps import DB
 
@@ -26,3 +27,23 @@ async def get_quiet_hours(db: DB) -> QuietHoursStatus:
 async def put_quiet_hours(db: DB, data: QuietHours) -> QuietHoursStatus:
     await settings.set_quiet_hours(db, data)
     return await _status(db)
+
+
+async def _timezone(db) -> TimezoneStatus:
+    return TimezoneStatus(
+        timezone=await settings.timezone(db),
+        effective=clock.current_timezone(),
+        now=datetime.now().astimezone().isoformat(),
+    )
+
+
+@router.get("/timezone")
+async def get_timezone(db: DB) -> TimezoneStatus:
+    return await _timezone(db)
+
+
+@router.put("/timezone")
+async def put_timezone(db: DB, data: TimezoneSetting) -> TimezoneStatus:
+    await settings.set_timezone(db, data.timezone)
+    clock.apply_timezone(data.timezone)
+    return await _timezone(db)

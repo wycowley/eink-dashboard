@@ -44,13 +44,15 @@ from .user_request import (
     UserRequest,
 )
 from .run import AutomationRun, RunTrigger
-from .settings import QuietHours, QuietHoursStatus
+from .settings import QuietHours, QuietHoursStatus, TimezoneSetting, TimezoneStatus
 from .usage import AutomationUsage, DayUsage, UsageSummary, UsageTotals
 from .widget import Widget, WidgetCreate
 
 __all__ = [
     "QuietHours",
     "QuietHoursStatus",
+    "TimezoneSetting",
+    "TimezoneStatus",
     "RunTrigger",
     "Approval",
     "AutomationReview",
