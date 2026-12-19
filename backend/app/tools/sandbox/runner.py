@@ -130,11 +130,13 @@ async def run_code(
 
 async def _execute(source: str, inputs: dict[str, Any], fetcher: Fetcher, logs: _Logs) -> Any:
     offset = datetime.now().astimezone().utcoffset()
-    # Never reuses a worker: one that was broken into could see the next run.
+    # A pool per run, so no worker is reused: one that was broken into could see the next run.
+    # No max_checkouts_per_worker: recycled workers can stay as zombies, but closing the
+    # pool waits for them.
     async with monty.AsyncMonty(
         min_processes=1,
         max_processes=1,
-        max_checkouts_per_worker=1,
+        max_checkouts_per_worker=None,
         request_timeout=_TURN_TIMEOUT_SECONDS,
     ) as pool:
         async with pool.checkout(

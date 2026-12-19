@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sys
 from datetime import datetime
 
 import httpx2
@@ -539,3 +540,36 @@ async def test_images_have_their_own_limits(server, monkeypatch):
     source = "async def run(inputs, ctx):\n    return [(await ctx.fetch('https://api.x.test/')).image for _ in range(4)]"
     with pytest.raises(SandboxError, match="at most 3 images"):
         await _run(server, source)
+
+
+# --- workers ---------------------------------------------------------------------
+
+
+_RUNS_WITHOUT_SIGCHLD = """
+import asyncio, os, signal
+from app.models import CodeToolConfig
+from app.tools.sandbox import run_code
+
+source = "async def run(inputs, ctx):\\n    return 1"
+
+async def main():
+    for _ in range(3):
+        await run_code(CodeToolConfig(source=source), {}, {}, {}, secret_hosts=[])
+        # As uvloop does when it starts a process.
+        signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    try:
+        os.waitpid(-1, os.WNOHANG)
+    except ChildProcessError:
+        print("no children left", flush=True)
+    os._exit(0)
+
+asyncio.run(main())
+"""
+
+
+async def test_finished_runs_leave_no_workers():
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", _RUNS_WITHOUT_SIGCHLD, stdout=asyncio.subprocess.PIPE
+    )
+    out, _ = await asyncio.wait_for(process.communicate(), 30)
+    assert out.decode().strip() == "no children left"
